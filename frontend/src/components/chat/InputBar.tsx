@@ -38,7 +38,7 @@ export default function InputBar({ onSend, disabled, queued = 0 }: Props) {
   };
 
   return (
-    <div className="px-6 pb-4 pt-2">
+    <div className="shrink-0 px-6 pb-4 pt-2">
       <div className="max-w-3xl mx-auto">
         <div className="flex items-end gap-2 bg-white border border-gray-200 rounded-xl px-4 py-3 shadow-sm focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/10 transition-all">
           <textarea
@@ -46,7 +46,8 @@ export default function InputBar({ onSend, disabled, queued = 0 }: Props) {
             value={input}
             onChange={handleInput}
             onKeyDown={handleKeyDown}
-            placeholder={disabled ? "AI 正在回答，输入后会自动排队..." : "输入消息，Enter 发送..."}
+            placeholder={disabled ? "请先处理待审 Listing" : "输入运营任务"}
+            disabled={disabled}
             rows={1}
             className="flex-1 resize-none outline-none text-sm text-gray-800 placeholder-gray-400 max-h-[120px]"
           />
@@ -57,14 +58,14 @@ export default function InputBar({ onSend, disabled, queued = 0 }: Props) {
           )}
           <button
             onClick={handleSend}
-            disabled={!input.trim()}
+            disabled={disabled || !input.trim()}
             className="shrink-0 p-2 bg-[#2563EB] hover:bg-[#1D4ED8] disabled:bg-gray-300 text-white rounded-lg transition-colors"
           >
             <Send size={16} />
           </button>
         </div>
         <p className="text-center text-[11px] text-gray-400 mt-2">
-          DeepAgent 智能采购助手 · 基于 Harness Engineering 架构 · Shift+Enter 换行
+          Enter 发送 · Shift+Enter 换行
         </p>
       </div>
     </div>

@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from pydantic import Field
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -225,6 +225,60 @@ class ProgressiveSkillsTests(unittest.TestCase):
         self.assertNotIn("BODY_MARKER", str(child.seen[0]))
         self.assertIn("BODY_MARKER", str(child.seen[1]))
         self.assertNotIn("BODY_MARKER", str(parent.seen))
+
+    def test_ecommerce_supervisor_delegates_market_queries_to_the_competitor_subgraph(self):
+        from deepagents import create_deep_agent
+        from src.agent import main_agent
+        from src.agent.runtime_context import bind_runtime, reset_runtime
+
+        with (
+            patch.object(main_agent, "get_llm"),
+            patch.object(main_agent, "get_grader_llm"),
+            patch("src.agent.tools.mcp_client.load_mcp_tools_sync", return_value=[]),
+            patch("src.agent.jev_router.build_review_router", return_value=None),
+            patch("src.agent.backends.sandbox_manager.sandbox_manager.get_sandbox", side_effect=RuntimeError),
+            patch.object(main_agent, "create_deep_agent") as builder,
+        ):
+            main_agent.create_main_agent()
+        wired = builder.call_args.kwargs
+        root_names = {tool.name for tool in wired["tools"]}
+        self.assertTrue({"search_competitors", "search_keywords", "search_reviews",
+                         "draft_listing"}.isdisjoint(root_names))
+        self.assertIn("run_operations_task", root_names)
+        specs = {spec["name"]: spec for spec in wired["subagents"]}
+        for name, tool in {"competitor": "search_competitors", "keyword": "search_keywords",
+                           "review-analyst": "search_reviews", "listing": "draft_listing"}.items():
+            self.assertIn(tool, {item.name for item in specs[name]["tools"]})
+
+        specs["competitor"]["model"] = RecordingModel(responses=[
+            AIMessage(content="", tool_calls=[{"name": "search_competitors", "id": "lookup",
+                       "args": {"marketplace": "DE", "limit": 3, "source": "demo"}}]),
+            AIMessage(content="德国站示例竞品分析"),
+        ])
+        parent = RecordingModel(responses=[
+            AIMessage(content="", tool_calls=[{"name": "task", "id": "delegate",
+                       "args": {"subagent_type": "competitor", "description": "DE 站 demo 对比三款竞品"}}]),
+            AIMessage(content="已对比三款竞品"),
+        ])
+        graph = create_deep_agent(model=parent, tools=wired["tools"], system_prompt=wired["system_prompt"],
+                                  subagents=list(specs.values()), skills=None, backend=wired["backend"])
+
+        async def run():
+            tokens = bind_runtime("alice", None)
+            try:
+                return await graph.ainvoke({"messages": [HumanMessage(content="用德国站示例数据对比三款竞品")]})
+            finally:
+                reset_runtime(tokens)
+
+        with (
+            patch("src.agent.tools.market.get_repository"),
+            patch("src.agent.tools.market.MarketService.query",
+                  AsyncMock(return_value={"source": "demo", "competitors": []})) as query,
+        ):
+            result = asyncio.run(run())
+        query.assert_awaited_once_with("alice", "competitors", "DE", source="demo", limit=3,
+                                       asins=None, seed_keywords=None)
+        self.assertIn("德国站示例竞品分析", next(msg.content for msg in result["messages"] if msg.name == "task"))
 
 
 if __name__ == "__main__":

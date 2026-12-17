@@ -14,13 +14,29 @@ ERP_TRACE_ENVIRONMENT=development
 ERP_TRACE_RELEASE=填写Git版本
 # 仅当本机代理不能访问该域名而直连可用时开启
 ERP_LANGFUSE_DIRECT=false
+# 默认 false：仅记录脱敏元数据；开发调试时可显式启用完整输入/输出采集。
+ERP_LANGFUSE_CAPTURE_CONTENT=false
 ```
+
+## 完整 I/O 调试模式
+
+默认模式只发送脱敏元数据。需要在 Langfuse 中分析实际提示词、模型回答、工具参数
+和 ERP 工具返回值时，在本地 `.env` 中显式设置：
+
+```dotenv
+ERP_LANGFUSE_CAPTURE_CONTENT=true
+```
+
+重启 Web API 后，项目会为每个 `erp.request` 注入 Langfuse 官方 LangChain
+`CallbackHandler`。Trace 中会出现带有 Input / Output 的 `chain`、`generation` 和
+`tool` 子节点。该模式可能上传订单、供应商、库存以及用户文字，只应在已获授权的
+开发/测试环境开启；关闭该开关并重启即可恢复元数据模式。
 
 网页每次 stream/resume 是独立 Trace，同一会话通过 HMAC 假名化的 session_id 关联。模型、工具、子链路通过回调 run_id 建立父子关系。记录锁等待、首个用户可见Token、结束状态、模型Token、审查决策、Grader事件、HITL中断/恢复、WARM注入字符数、Skills读取与目录耗时、沙箱创建/认领尝试/健康与恢复耗时。
 
 ## 数据边界
 
-自定义 LangChain 回调不转发输入输出、工具参数、错误正文、订单内容、记忆正文或文件内容。不得同时加一个未脱敏的官方回调。业务拒绝和等待审批不是执行失败，完成状态也不是有标注的任务验收成功。工具错误识别覆盖异常、ToolMessage error以及顶层数值code>=400，不保证识别所有嵌套ERP错误。
+默认的自定义 LangChain 回调不转发输入输出、工具参数、错误正文、订单内容、记忆正文或文件内容。仅在 `ERP_LANGFUSE_CAPTURE_CONTENT=true` 时，项目才注入官方 callback 记录输入、输出和工具载荷。业务拒绝和等待审批不是执行失败，完成状态也不是有标注的任务验收成功。工具错误识别覆盖异常、ToolMessage error以及顶层数值code>=400，不保证识别所有嵌套ERP错误。
 
 SDK异步批量发送，网络失败不作为业务失败；退出最多等待3秒flush，等待超时不代表后台线程强制终止。未知价格不声明成本为零，也不据Token断言费用节省。遥测可能因断网/退出丢失，不能代替持久业务审计或权限校验。DIRECT开关只把Langfuse主机加入当前进程NO_PROXY，不改变其他域名代理。
 

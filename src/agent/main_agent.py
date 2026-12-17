@@ -9,7 +9,7 @@ from typing import Optional
 from pathlib import Path
 
 from deepagents import create_deep_agent, RubricMiddleware
-from deepagents.backends import CompositeBackend, StoreBackend, LocalShellBackend
+from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
 from langchain.agents.middleware import (
     ModelCallLimitMiddleware,
     ToolCallLimitMiddleware,
@@ -17,7 +17,8 @@ from langchain.agents.middleware import (
 
 from .config import (
     get_llm,
-    INTERRUPT_ON_TOOLS, skills_store_namespace,
+    get_grader_llm,
+    skills_store_namespace,
     MAX_MODEL_CALLS, MAX_TOOL_CALLS,
     SANDBOX_HEALTH_CHECK_INTERVAL_SECONDS,
 )
@@ -29,7 +30,7 @@ from .memory.prompts import MAIN_SYSTEM_PROMPT, MEMORY_USAGE_PROMPT
 
 # 项目路径
 PROJECT_ROOT = Path(__file__).parent.parent.parent
-SKILLS_DIR = PROJECT_ROOT / "src" / "skills"
+SKILLS_DIR = PROJECT_ROOT / "src" / "skills" / "ecommerce"
 MEMORY_DIR = Path(__file__).parent / "memory"
 
 
@@ -39,9 +40,10 @@ def _upload_project_to_sandbox(sandbox) -> bool:
     跳过 node_modules / .git / __pycache__ / .next 等无关目录。
     """
     skip_patterns = [
-        ".git", "__pycache__", "node_modules", ".next", ".venv",
+        ".git", ".agents", ".codex", ".aws", "__pycache__", "node_modules", ".next", ".venv",
         ".env", ".env.*", "*.pem", "*.key",
         ".eggs", "*.pyc", "*.pyo", ".DS_Store", ".docker",
+        "download", "logs", "*.log",
         "*.png", "*.jpg", "*.jpeg", "*.gif",  # 生成物不传
     ]
 
@@ -74,7 +76,7 @@ def _upload_project_to_sandbox(sandbox) -> bool:
 
         # 仅使用 BaseSandbox 的公开协议上传；这样 SandboxBackendProxy 热替换
         # 底层容器后，项目上传仍能工作，且不会依赖 Docker 私有 _container。
-        archive_path = "/tmp/erp-agent-project.tar.gz"
+        archive_path = "/tmp/ecommerce-agent-project.tar.gz"
         responses = sandbox.upload_files([(archive_path, data)])
         errors = [getattr(item, "error", None) for item in responses]
         if not responses or any(errors):
@@ -124,7 +126,7 @@ def bootstrap_sandbox(sandbox) -> None:
 
     skills_copy = sandbox.execute(
         "mkdir -p /skills && "
-        "cp -r /workspace/src/src/skills/. /skills/ 2>/dev/null || true"
+        "cp -r /workspace/src/src/skills/ecommerce/. /skills/"
     )
     if skills_copy.exit_code != 0:
         raise RuntimeError(f"core Skills bootstrap failed: {skills_copy.output}")
@@ -215,12 +217,15 @@ def create_main_agent(
 
     # ===== 1. LLM =====
     llm = get_llm()
-    grader_llm = get_llm(thinking=False)
+    # DeepSeek Flash 当前拒绝 response_format；Grader 改用兼容的工具调用式
+    # 结构化输出，主 Agent 的普通模型调用不受影响。
+    grader_llm = get_grader_llm()
 
     # ===== 2. Backend - Manager + Stable Proxy + CompositeBackend =====
     # Manager 负责用户级领取/恢复/重建；Proxy 保持 Agent 已持有的后端引用稳定。
     sandbox_manager_instance = None
     managed_sandbox = False
+    raw_sandbox = None
     try:
         from .backends.sandbox_manager import sandbox_manager
         from .backends.sandbox_proxy import SandboxBackendProxy
@@ -238,10 +243,12 @@ def create_main_agent(
             f"{sandbox_backend.container_name}"
         )
     except Exception as e:
+        if raw_sandbox is not None:
+            sandbox_manager.discard_uninitialized(user_context.user_id, raw_sandbox)
         agent_logger.warning(
-            f"Managed Docker sandbox unavailable ({e}), falling back to LocalShell"
+            f"Managed Docker sandbox unavailable ({e}), using thread-scoped state storage"
         )
-        sandbox_backend = LocalShellBackend(virtual_mode=True)
+        sandbox_backend = StateBackend()
         from .backends.sandbox_holder import set_sandbox
         set_sandbox(None, user_context.user_id)
 
@@ -266,20 +273,27 @@ def create_main_agent(
     from .tools.web_search import web_search
     from .tools.web_fetch import web_fetch, install_skill
     from .tools.skill_management import list_user_skills
-    from .tools.hitl_tools import request_order_info
+    from .tools.ecommerce import (
+        MCP_MARKET_TOOLS, answer_product_knowledge, make_listing_tool, plan_operations, retrieve_knowledge,
+        review_listing, search_product, get_publication_status,
+    )
+    from .tools.market import make_market_tools
+    from .tools.operations_tasks import OPERATIONS_TASK_TOOLS
     from .tools.download_sandbox_file import download_sandbox_file, list_sandbox_files
     from .tools.document_generator import generate_document, generate_table_report
 
-    mcp_tools = load_mcp_tools_sync()
-    custom_tools = [generate_chart, web_search, web_fetch, install_skill, list_user_skills, request_order_info,
+    remote_tools = {t.name: t for t in load_mcp_tools_sync() if t.name in MCP_MARKET_TOOLS}
+    market_tools = make_market_tools(remote_tools)
+    supervisor_tools = [generate_chart, web_search, web_fetch, install_skill, list_user_skills,
                     download_sandbox_file, list_sandbox_files,
-                    generate_document, generate_table_report]
+                    generate_document, generate_table_report, plan_operations, review_listing,
+                    search_product, retrieve_knowledge, answer_product_knowledge, get_publication_status,
+                    *OPERATIONS_TASK_TOOLS]
 
     # 三层记忆：COLD 层按需检索 + 显式写入（WARM 层已在系统提示词里常驻注入）
     if DEFAULT_MEMORY_CONFIG.memory_tools_enabled:
         from .tools.memory_tools import read_memory, remember
-        custom_tools.extend([read_memory, remember])
-    all_tools = mcp_tools + custom_tools
+        supervisor_tools.extend([read_memory, remember])
 
     # Prompt disclosure is independent from physical sandbox file synchronization.
     from .progressive_skills import (
@@ -288,17 +302,20 @@ def create_main_agent(
     skill_catalog = SkillCatalog(SKILLS_DIR, store=store, user_id=user_context.user_id,
                                  sandbox=managed_sandbox)
     skill_read_tools = skill_catalog.tools()
-    all_tools.extend(skill_read_tools)
+    supervisor_tools.extend(skill_read_tools)
 
     agent_logger.info(
-        f"Tools loaded: {len(mcp_tools)} MCP + {len(custom_tools)} custom + "
-        f"{len(skill_read_tools)} skill readers = {len(all_tools)} total"
+        f"Tools loaded: {len(supervisor_tools)} supervisor tools and "
+        f"{len(market_tools)} delegated market tools"
     )
 
     # ===== 4. 加载子Agent配置 =====
     from .subagents.loader import load_subagent_configs, resolve_subagent_tools, get_delegation_context_prompt
-    subagent_configs = load_subagent_configs()
-    subagents = resolve_subagent_tools(subagent_configs, all_tools)
+    subagent_configs = load_subagent_configs(Path(__file__).parent / "subagents" / "ecommerce")
+    listing_llm = get_llm(thinking=False, timeout=25, max_retries=1)
+    subagents = resolve_subagent_tools(
+        subagent_configs, [*market_tools, search_product, retrieve_knowledge, make_listing_tool(listing_llm)],
+    )
     attach_to_subagents(subagents, skill_catalog, skill_read_tools)
     # 生成委派上下文协议（注入主 Agent 提示词）
     delegation_prompt = get_delegation_context_prompt(subagent_configs)
@@ -307,6 +324,7 @@ def create_main_agent(
     # 自定义中间件
     from .middlewares.sandbox_health import SandboxHealthMiddleware
     from .middlewares.context_injection import ContextInjectionMiddleware
+    from .middlewares.listing_revision import ListingRevisionMiddleware
     from .middlewares.skills_sync import SkillsSyncMiddleware
     from .middlewares.user_skills_restore import UserSkillsRestoreMiddleware
     from .middlewares.tools_summarization import ToolsSummarizationMiddleware
@@ -377,6 +395,7 @@ def create_main_agent(
         # --- 框架内置中间件（调用限制）---
         ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS),          # 模型调用上限
         ToolCallLimitMiddleware(run_limit=MAX_TOOL_CALLS),            # 工具调用上限
+        ListingRevisionMiddleware(),
     ]
 
     # ===== 6. 构建系统提示词 =====
@@ -400,21 +419,20 @@ def create_main_agent(
     # skills=None 防止框架与本项目双重加载；文件仍由原同步/恢复中间件准备。
     agent = create_deep_agent(
         model=llm,
-        tools=all_tools,
+        tools=supervisor_tools,
         system_prompt=system_prompt,
         middleware=middlewares,
         subagents=subagents if subagents else None,
         skills=None,
         memory=[str(MEMORY_DIR / "AGENTS.md")],
         backend=composite_backend,
-        interrupt_on=INTERRUPT_ON_TOOLS,
         checkpointer=checkpointer,
         store=store,
-        name="procurement-main-agent",
+        name="ecommerce-main-agent",
     )
 
     agent_logger.info(
-        f"Main agent created: {len(all_tools)} tools, "
+        f"Main agent created: {len(supervisor_tools)} tools, "
         f"{len(subagents)} subagents, {len(middlewares)} middlewares"
     )
     return agent

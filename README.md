@@ -1,4 +1,43 @@
-# ERP 智能采购助手 — Harness Engineering 架构
+# 跨境电商智能运营 Multi-Agent 平台
+
+当前运行入口提供 Amazon 德国、英国、美国、法国、意大利、西班牙站及中国站（本地运营）的女士手表竞品研究、评论分析、关键词挖掘、产品知识库和多语言 Listing。中国站使用简体中文和人民币，市场数据可来自模拟样本、自有导入或明确选用的授权数据服务。业务由 Supervisor 和四个专业子 Agent 协作完成，沿用 DeepAgents / LangGraph、Harness、FastAPI、SSE、MCP、MongoDB 与可选 Langfuse。
+
+## 运行跨境电商平台
+
+1. 安装后端依赖并配置 MongoDB、DeepSeek 以及 [RAG 服务](docs/RAG.md)。完成 MySQL 数据库、MinIO 桶和 Milvus 初始化，并配置 DashScope。
+2. 在仓库根目录分别启动 MCP、API 和 RAG 入库 Worker。
+
+   ```bash
+   python -m pip install -r requirements.txt
+   python -m src.mcp_server.server_main
+   python -m uvicorn src.api_view.web_main:app --host 127.0.0.1 --port 8000
+   python -m src.ecommerce.rag.cli worker
+   ```
+
+3. 在 `frontend` 目录运行 `npm ci`，然后运行 `npm run dev`。原生 Windows 可用根目录的 `scripts\run-service.cmd frontend`，该脚本使用 Webpack 启动开发服务器。打开 `http://localhost:3000` 并注册账号。API 文档位于 `http://localhost:8000/docs`。
+
+使用首页的「多语言 Listing」样例前，先在产品目录登记 `WATCH-33` 的真实或示例规格，并上传对应站点的资料。也可在「运营任务」选择站点、研究步骤、数据来源和 SKU。任务历史保留每次运行的进度和报告，可取消、重试失败步骤或退回文案修改。调研结果以结构化证据传给 Listing，产品目录和活跃资料用于核对规格和卖点，规则与模型审核失败最多自动修正两次。人工批准的原稿可在「已批准 Listing」查看。
+
+在「数据与规则」可批量导入产品规格、市场快照和关键词，或导入原始评论并自动汇总情感与痛点。实际业务可配置授权市场数据服务，并导入按站点、类目和生效日期管理的 Listing 规则。缺少真实规则时使用标记为演示的内置版本。[数据与规则接入](docs/ECOMMERCE_DATA_AND_LISTING.md) · [任务与报告接口](docs/ECOMMERCE_TASKS.md)
+
+「商品数据维护」的站点范围与产品知识库一致，可维护商品规格、价格历史、评论和关键词。同一站点的产品 SKU 可直接用于资料上传和 Listing。可为各站点载入模拟样本。[商品数据维护](docs/AMAZON_SIMULATOR.md)
+
+「商品数据维护」和 Listing 审核卡片可设置下次批准后自动上架。「已批准 Listing」支持指定文案立即上架。默认仅启用本地模拟店铺。真实 Amazon 和 TikTok Shop 需分别授权、配置 SKU 映射并在界面确认。[上架流程与店铺配置](docs/PUBLISHING.md)
+
+在「产品知识库」上传、替换和归档资料，可查看入库状态、历史版本并下载原件。原件在 MinIO，结构化产品和版本元数据在 MySQL。Milvus 对当前可见版本执行 BM25 与稠密向量混合检索，使用 RRF 融合后交给 DashScope GTE 精排。证据保留页码、工作表和片段引用。配置本地 Tesseract 可识别图片及扫描 PDF。[RAG 部署和评测](docs/RAG.md)
+
+账号在 MongoDB 中持久化，API 通过服务端签发的 Bearer 会话校验会话、资料、任务、审核和下载归属。新账号有独立的数据空间，旧开发账号记录需要管理员迁移归属。非本地部署使用 HTTPS，设置 `WEB_ALLOWED_ORIGINS` 与 `PUBLIC_API_BASE_URL`，并在前端配置 `NEXT_PUBLIC_API_URL`（包含 `/api`）。如不开放自助注册，创建所需账号后将 `AUTH_ALLOW_REGISTRATION` 设为 `false`。
+
+**验收命令**
+
+```powershell
+python -m evals.rag.run --seed --out rag-evaluation.json
+python -m evals.ecommerce.live_smoke --mongod "C:/path/to/mongod.exe" --with-chat
+```
+
+第二条命令启动临时 MongoDB 与 API，调用已配置的真实模型验证上传、调研、生成、退回修订、批准保存及聊天中断恢复。省略 `--mongod`、改用 `--api-url` 时，会在指定服务中创建测试账号与数据。
+
+## 历史 ERP 项目记录
 
 > 基于 DeepAgent + LangGraph + MCP 协议的摩托车零部件采购智能助手，严格遵循 **Harness Engineering** 架构思想（Planning → Executing → Review → Result）。
 
@@ -215,14 +254,11 @@ python -m unittest src.test.test_hybrid_review -v
 ```
 支持可扩展多语言运行时：Python / Go / Node.js
 
-### 3. 沙箱五态生命周期管理
-```
-预热池(WARM) → 认领(CLAIMED) → MongoDB缓存(CACHED)
-     ↑                              │
-     │ 补充预热                      │ 故障/超时
-     │                              ↓
-  新建(CREATE) ←────────────── 销毁(DESTROY)
-```
+### 3. 沙箱生命周期
+
+Web API 启动及定时维护时补齐预热池，默认保留 1 个待认领容器。聊天运行持有用户租约，任务结束后释放。用户沙箱空闲超过 `SANDBOX_IDLE_TIMEOUT_MINUTES`（默认 30 分钟）后会回收。
+
+Web API 正常退出时回收当前实例的容器。Docker 会自动删除已停止的新容器，服务启动及定时维护时也会按项目和进程标签回收遗留沙箱。沙箱工作区是临时空间，需要保留的文件应先下载。聊天记录和已保存的 Skills 继续由 MongoDB 管理。
 
 ### 4. HITL 人工审批
 - 订单创建/更新触发 `interrupt_on` 中断
@@ -441,6 +477,16 @@ docker run -d --name mongodb -p 27017:27017 mongo:6.0
 ```
 
 ### 4. 启动 Docker 沙箱容器
+
+需要使用 `generate_chart` 时，先在项目根目录构建预装 Matplotlib 和 NumPy 的镜像：
+
+```cmd
+docker build -f src/agent/backends/Dockerfile.chart-sandbox -t erp-agent-chart-sandbox:local src/agent/backends
+```
+
+将本地 `.env` 的 `SANDBOX_IMAGE` 设置为 `erp-agent-chart-sandbox:local` 后重启 Web API。受管沙箱会选择新镜像，旧镜像的缓存容器会被跳过。绘图库安装在镜像层，沙箱的只读根文件系统和工作区 `noexec` 配置可以继续生效。
+
+如果只需要手动启动一个基础沙箱，可以运行：
 
 ```bash
 docker run -d \

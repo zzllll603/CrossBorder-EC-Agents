@@ -17,17 +17,18 @@ import os
 import json
 import csv
 import io
-from pathlib import Path
 from datetime import datetime
+from uuid import uuid4
 from langchain_core.tools import tool
 
 from ..log_utils import agent_logger
 from ..backends.sandbox_holder import get_sandbox, has_sandbox
+from ..artifacts import download_directory, download_url, valid_filename
+from ..runtime_context import get_current_user_id
 
 # 沙箱内输出目录
 SANDBOX_OUTPUT_DIR = "/workspace/output"
 # 本地回退目录
-LOCAL_DOWNLOAD_DIR = Path(__file__).parent.parent.parent / "download"
 
 
 @tool
@@ -209,6 +210,8 @@ def _generate_text(title: str, content: str, filename: str) -> str:
 
 def _write_to_sandbox_or_local(filename: str, content: str, title: str, format_name: str) -> str:
     """核心写入逻辑：优先写入沙箱，回退到本地"""
+    if not valid_filename(filename):
+        return "文件生成失败，请提供有效的文件名。"
     sandbox = get_sandbox()
 
     if sandbox is not None:
@@ -234,11 +237,18 @@ def _write_to_sandbox_or_local(filename: str, content: str, title: str, format_n
             agent_logger.warning(f"Sandbox write failed ({e}), falling back to local")
 
     # 回退：写入本地
-    LOCAL_DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    file_path = LOCAL_DOWNLOAD_DIR / filename
-    file_path.write_text(content, encoding="utf-8")
+    directory = download_directory(get_current_user_id())
+    directory.mkdir(parents=True, exist_ok=True)
+    file_path = directory / filename
+    try:
+        with file_path.open("x", encoding="utf-8") as output:
+            output.write(content)
+    except FileExistsError:
+        file_path = file_path.with_name(f"{file_path.stem}-{uuid4().hex[:12]}{file_path.suffix}")
+        with file_path.open("x", encoding="utf-8") as output:
+            output.write(content)
     file_size = file_path.stat().st_size
-    download_url = f"http://localhost:8000/api/download/{file_path.name}"
+    url = download_url(file_path.name)
 
     agent_logger.info(f"Document generated locally: {file_path.name} ({file_size} bytes)")
     return (
@@ -246,8 +256,7 @@ def _write_to_sandbox_or_local(filename: str, content: str, title: str, format_n
         f"标题: {title}\n"
         f"格式: {format_name}\n"
         f"文件大小: {file_size / 1024:.1f} KB\n"
-        f"下载链接: {download_url}\n"
-        f"本地路径: {file_path}"
+        f"下载链接: {url}"
     )
 
 

@@ -15,6 +15,9 @@ ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 TASKS = {
     "default": "一般任务或不属于下列领域",
     "analysis": "数据分析、计算、比较与报告",
+    "listing": "生成、校验或审阅站点商品文案",
+    "research": "市场、竞品、关键词与评论调研",
+    "knowledge": "产品资料、目录事实与站点规则",
     "order": "订单创建、修改或处理",
     "inventory": "库存、补货与出入库",
     "supplier": "供应商信息与选择",

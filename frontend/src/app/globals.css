@@ -53,6 +53,10 @@ body {
 }
 
 /* Markdown content */
+.markdown-body {
+  overflow-wrap: anywhere;
+}
+
 .markdown-body p {
   margin: 0.5em 0;
   line-height: 1.7;
@@ -61,6 +65,12 @@ body {
 .markdown-body ol {
   padding-left: 1.5em;
   margin: 0.5em 0;
+}
+.markdown-body ul {
+  list-style-type: disc;
+}
+.markdown-body ol {
+  list-style-type: decimal;
 }
 .markdown-body li {
   margin: 0.25em 0;
@@ -85,20 +95,45 @@ body {
   padding: 0;
   color: inherit;
 }
-.markdown-body table {
-  border-collapse: collapse;
+.markdown-table {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  margin: 0.85em 0 1em;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+}
+.markdown-table:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.markdown-table table {
   width: 100%;
-  margin: 0.75em 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
-.markdown-body th,
-.markdown-body td {
-  border: 1px solid var(--border);
-  padding: 0.5em 0.75em;
+.markdown-table th,
+.markdown-table td {
+  min-width: 4rem;
+  max-width: 19rem;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.6rem 0.8rem;
   text-align: left;
+  vertical-align: top;
+  line-height: 1.55;
 }
-.markdown-body th {
-  background: #f9fafb;
+.markdown-table th {
+  background: #f1f5f9;
+  color: #334155;
   font-weight: 600;
+  white-space: nowrap;
+}
+.markdown-table tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+.markdown-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 .markdown-body h1,
 .markdown-body h2,

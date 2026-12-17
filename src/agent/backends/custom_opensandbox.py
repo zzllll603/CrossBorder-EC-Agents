@@ -8,6 +8,8 @@ import base64
 import io
 import tarfile
 import json
+import shlex
+import uuid
 from typing import Optional
 
 from deepagents.backends.sandbox import (
@@ -62,13 +64,15 @@ class CustomOpenSandbox(BaseSandbox):
                 f"({self._container.id[:12]})"
             )
         except docker.errors.NotFound:
+            self.destroy()
             raise RuntimeError(
                 f"Docker container '{self._container_name}' not found. "
                 f"Please start it with:\n"
                 f"  docker run -d --name {self._container_name} "
-                f"-w {self._work_dir} python:3.11-slim sleep infinity"
+                f"-w {self._work_dir} python:3.12-slim sleep infinity"
             )
         except Exception as e:
+            self.destroy()
             raise RuntimeError(f"Failed to connect to Docker sandbox: {e}")
 
     @property
@@ -172,11 +176,11 @@ class CustomOpenSandbox(BaseSandbox):
         return resp.output
 
     def read_file_bytes(self, path: str) -> bytes:
-        """读取沙箱内文件内容（二进制，base64 传输）"""
-        resp = self.execute(f"base64 '{path}'")
-        if resp.exit_code != 0:
-            raise FileNotFoundError(f"Cannot read file: {path} — {resp.output}")
-        return base64.b64decode(resp.output.strip())
+        """按原始字节读取文件，不受命令日志的文本输出上限影响。"""
+        result, = self.download_files([path])
+        if result.error or result.content is None:
+            raise FileNotFoundError(f"Cannot read file: {path} — {result.error}")
+        return result.content
 
     def write_file(self, path: str, content: str | bytes) -> str:
         """写入内容到沙箱内文件（自动创建父目录）"""
@@ -199,7 +203,7 @@ class CustomOpenSandbox(BaseSandbox):
 
     def list_dir(self, path: str = ".") -> list[str]:
         """列出沙箱内目录内容"""
-        resp = self.execute(f"ls -1 '{path}'")
+        resp = self.execute(f"ls -1 -- {shlex.quote(path)}")
         if resp.exit_code != 0:
             raise FileNotFoundError(f"Cannot list dir: {path} — {resp.output}")
         items = [line.strip() for line in resp.output.strip().split("\n") if line.strip()]
@@ -328,32 +332,33 @@ class CustomOpenSandbox(BaseSandbox):
         """强制停止并删除容器（由 SandboxManager 调用）"""
         if self._container:
             try:
-                self._container.stop(timeout=5)
                 self._container.remove(force=True)
-                sandbox_logger.info(f"Container destroyed: {self._container_name}")
-            except Exception as e:
-                sandbox_logger.warning(f"Error destroying container: {e}")
-            finally:
-                self._container = None
-        if self._client:
-            self._client.close()
-            self._client = None
+            except docker.errors.NotFound:
+                pass
+        self.destroy()
 
     # ============================================================
     # 文件上传/下载（tar 流方式，高效可靠）
     # ============================================================
 
     def download_files(self, paths: list[str]) -> list[FileDownloadResponse]:
-        """从容器中下载文件（base64 传输）"""
+        """读取容器内的普通文件，保留完整二进制输出。"""
         results = []
         for path in paths:
             try:
-                resp = self.execute(f"base64 '{path}'")
-                if resp.exit_code == 0 and resp.output.strip():
-                    content = base64.b64decode(resp.output.strip())
-                    results.append(FileDownloadResponse(path=path, content=content, error=None))
+                # Docker exec 的参数列表直接传给程序，中文、空格和引号无需 shell 转义。
+                check = self._container.exec_run(["test", "-f", path], workdir=self._work_dir)
+                if check.exit_code != 0:
+                    error = "file_not_found" if check.exit_code == 1 else "read_failed"
+                    results.append(FileDownloadResponse(path=path, content=None, error=error))
+                    continue
+                # 不经过 execute() 的文本解码和输出截断，避免大图下载损坏。
+                resp = self._container.exec_run(["cat", "--", path], demux=True, workdir=self._work_dir)
+                stdout, _ = resp.output
+                if resp.exit_code == 0:
+                    results.append(FileDownloadResponse(path=path, content=stdout or b"", error=None))
                 else:
-                    results.append(FileDownloadResponse(path=path, content=None, error="file_not_found"))
+                    results.append(FileDownloadResponse(path=path, content=None, error="read_failed"))
             except Exception as e:
                 results.append(FileDownloadResponse(path=path, content=None, error=str(e)))
         return results
@@ -370,10 +375,21 @@ class CustomOpenSandbox(BaseSandbox):
             return f"Download failed: {e}"
 
     def upload_files(self, files: list[tuple[str, bytes]]) -> list[FileUploadResponse]:
-        """上传文件到容器（tar 流方式）"""
+        """上传文件到容器。
+
+        只读容器直接在容器内写入可写挂载点，避免 Docker Desktop 的 archive API
+        对 tmpfs 目录返回 400 或 404。其他容器优先使用 ``put_archive``，
+        失败时再退回容器内写入。
+        """
         results = []
         for path, content in files:
             try:
+                host_config = self._container.attrs.get("HostConfig", {})
+                if host_config.get("ReadonlyRootfs"):
+                    self._write_bytes_via_exec(path, content)
+                    results.append(FileUploadResponse(path=path, error=None))
+                    continue
+
                 dir_name = "/".join(path.rstrip("/").split("/")[:-1]) or "/"
                 file_name = path.split("/")[-1]
 
@@ -384,14 +400,57 @@ class CustomOpenSandbox(BaseSandbox):
                     tar.addfile(info, io.BytesIO(content))
                 tar_stream.seek(0)
 
-                self._container.put_archive(dir_name, tar_stream.read())
+                try:
+                    self._container.put_archive(dir_name, tar_stream.read())
+                except Exception as archive_error:
+                    sandbox_logger.info(
+                        "Docker archive upload unavailable for %s; using exec fallback: %s",
+                        path,
+                        archive_error,
+                    )
+                    self._write_bytes_via_exec(path, content)
                 results.append(FileUploadResponse(path=path, error=None))
             except Exception as e:
                 results.append(FileUploadResponse(path=path, error=str(e)))
         return results
 
+    def _write_bytes_via_exec(self, path: str, content: bytes) -> None:
+        """通过容器内 ``exec`` 将二进制数据分块写入可写 tmpfs。
+
+        不把完整 Base64 字符串拼进一条 shell 命令，避免项目归档较大时超过 Docker
+        exec 或 shell 的命令长度限制。先写入同目录临时文件，再 ``mv`` 到最终路径，
+        让调用方不会读到半写入的文件。
+        """
+        target = shlex.quote(path)
+        parent = shlex.quote("/".join(path.rstrip("/").split("/")[:-1]) or "/")
+        temporary = f"{path}.uploading-{uuid.uuid4().hex}"
+        temporary_q = shlex.quote(temporary)
+
+        setup = self.execute(f"mkdir -p {parent} && : > {temporary_q}")
+        if setup.exit_code != 0:
+            raise IOError(f"Cannot prepare upload target {path}: {setup.output}")
+
+        # 24 KiB raw bytes become roughly 32 KiB Base64 text, safely below common
+        # Windows command-line and Docker exec payload limits.
+        chunk_size = 24 * 1024
+        try:
+            for start in range(0, len(content), chunk_size):
+                encoded = base64.b64encode(content[start:start + chunk_size]).decode("ascii")
+                response = self.execute(
+                    f"printf %s {shlex.quote(encoded)} | base64 -d >> {temporary_q}"
+                )
+                if response.exit_code != 0:
+                    raise IOError(f"Cannot upload {path}: {response.output}")
+
+            commit = self.execute(f"mv -f {temporary_q} {target}")
+            if commit.exit_code != 0:
+                raise IOError(f"Cannot finalize upload {path}: {commit.output}")
+        except Exception:
+            self.execute(f"rm -f {temporary_q}")
+            raise
+
     def upload_directory(self, local_dir: str, remote_dir: str) -> str:
-        """上传整个目录到沙箱（tar 打包传输）"""
+        """上传整个目录到沙箱（tar 打包传输，兼容只读 rootfs）。"""
         from pathlib import Path
         local_path = Path(local_dir)
         if not local_path.exists():
@@ -402,12 +461,33 @@ class CustomOpenSandbox(BaseSandbox):
             tar.add(str(local_path), arcname=".")
         tar_stream.seek(0)
 
+        archive = tar_stream.read()
         try:
-            self.execute(f"mkdir -p '{remote_dir}'")
-            self._container.put_archive(remote_dir, tar_stream.read())
+            self.execute(f"mkdir -p {shlex.quote(remote_dir)}")
+            self._container.put_archive(remote_dir, archive)
             return f"OK: uploaded {local_dir} -> {remote_dir}"
-        except Exception as e:
-            return f"Upload directory failed: {e}"
+        except Exception as archive_error:
+            # 同 upload_files：Docker archive API 不能写只读 rootfs 时，改由容器
+            # 自己解包到 /workspace 或其他已配置的 tmpfs 路径。
+            temporary = f"/tmp/.directory-upload-{uuid.uuid4().hex}.tar.gz"
+            try:
+                sandbox_logger.info(
+                    "Docker archive upload unavailable for %s; using exec fallback: %s",
+                    remote_dir,
+                    archive_error,
+                )
+                self._write_bytes_via_exec(temporary, archive)
+                response = self.execute(
+                    f"mkdir -p {shlex.quote(remote_dir)} && "
+                    f"tar -xzf {shlex.quote(temporary)} -C {shlex.quote(remote_dir)} && "
+                    f"rm -f {shlex.quote(temporary)}"
+                )
+                if response.exit_code != 0:
+                    return f"Upload directory failed: {response.output}"
+                return f"OK: uploaded {local_dir} -> {remote_dir}"
+            except Exception as fallback_error:
+                self.execute(f"rm -f {shlex.quote(temporary)}")
+                return f"Upload directory failed: {fallback_error}"
 
 
 # 向后兼容别名

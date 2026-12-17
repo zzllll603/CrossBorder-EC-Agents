@@ -1,21 +1,68 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Wrench, CheckCircle, Loader2 } from "lucide-react";
-import { ToolCallInfo } from "@/lib/types";
+import { ChevronDown, ChevronRight, Wrench, CheckCircle, Loader2, XCircle } from "lucide-react";
+import type { TaskProgressEntry, ToolCallInfo } from "@/lib/types";
+import { parseToolJson } from "@/lib/tool-calls";
+
+type ListingAction = TaskProgressEntry["listingAction"];
 
 interface Props {
   toolCall: ToolCallInfo;
+  listingAction?: ListingAction;
 }
 
-export default function ToolCallDisplay({ toolCall }: Props) {
+const subagentNames: Record<string, string> = {
+  competitor: "竞品分析",
+  keyword: "关键词调研",
+  "review-analyst": "评论分析",
+};
+
+const previousDraftAssignment = /\bprevious_draft_id\b[`"']?\s*[:：=]\s*[`"']?[a-f0-9]{64}\b/i;
+
+function listingActionFromArgs(args: Record<string, unknown> | undefined): ListingAction {
+  if (args?.subagent_type !== "listing") return undefined;
+  return typeof args.description === "string" && previousDraftAssignment.test(args.description)
+    ? "revision"
+    : "initial";
+}
+
+export function listingDelegationAction(args: string): ListingAction {
+  return listingActionFromArgs(parseToolJson(args));
+}
+
+export function delegationLabel(args: string, listingAction?: ListingAction) {
+  const task = parseToolJson(args);
+  const action = listingAction ?? listingActionFromArgs(task);
+  if (action) return action === "revision" ? "委派 Listing 重修" : "委派 Listing 首稿";
+  const subagent = task?.subagent_type;
+  if (typeof subagent === "string") {
+    return `委派给 ${subagentNames[subagent] ?? subagent}`;
+  }
+  return "委派子智能体";
+}
+
+export function hasInvalidListingRevision(toolCall: ToolCallInfo, listingAction?: ListingAction) {
+  if (!toolCall.result || toolCall.status === "running") return false;
+  if (toolCall.name === "draft_listing") {
+    return parseToolJson(toolCall.result)?.error === "INVALID_REVISION";
+  }
+  return toolCall.name === "task"
+    && (listingAction ?? listingDelegationAction(toolCall.args)) === "revision"
+    && /\bINVALID_REVISION\b/.test(toolCall.result);
+}
+
+export default function ToolCallDisplay({ toolCall, listingAction }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const failed = toolCall.status === "error" || hasInvalidListingRevision(toolCall, listingAction);
 
   const statusIcon =
     toolCall.status === "running" ? (
-      <Loader2 size={13} className="text-blue-500 animate-spin" />
+      <Loader2 aria-label="执行中" size={13} className="text-blue-500 motion-safe:animate-spin" />
+    ) : failed ? (
+      <XCircle aria-label="失败" size={13} className="text-red-600" />
     ) : (
-      <CheckCircle size={13} className="text-green-500" />
+      <CheckCircle aria-label="已完成" size={13} className="text-green-600" />
     );
 
   return (
@@ -26,7 +73,9 @@ export default function ToolCallDisplay({ toolCall }: Props) {
       >
         {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
         <Wrench size={13} className="text-gray-500" />
-        <span className="font-medium text-gray-700">{toolCall.name}</span>
+        <span className="font-medium text-gray-700">
+          {toolCall.name === "task" ? delegationLabel(toolCall.args, listingAction) : toolCall.name}
+        </span>
         <span className="ml-auto">{statusIcon}</span>
       </button>
       {expanded && (

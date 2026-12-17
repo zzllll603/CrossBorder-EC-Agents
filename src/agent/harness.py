@@ -282,10 +282,18 @@ class HarnessPhaseMiddleware(AgentMiddleware):
         才会调用 grader。这里不再无条件注入 default rubric，因此“你好”等
         简单请求不会产生额外的审查模型调用。
         """
-        return {"phase": Phase.planning.value, **self._review_policy.start(state)}
+        return self._start_update(self._review_policy.start(state))
 
     async def abefore_agent(self, state: Any, runtime: Runtime) -> dict[str, Any] | None:
-        return {"phase": Phase.planning.value, **await self._review_policy.astart(state)}
+        return self._start_update(await self._review_policy.astart(state))
+
+    @staticmethod
+    def _start_update(updates):
+        from .review_policy import record_review_decision
+
+        if decision := updates.get("review_decision"):
+            record_review_decision(decision)
+        return {"phase": Phase.planning.value, **updates}
 
     def after_model(self, state: Any, runtime: Runtime) -> dict[str, Any] | None:
         """模型返回后：跟踪阶段 + 同步结构化 plan。

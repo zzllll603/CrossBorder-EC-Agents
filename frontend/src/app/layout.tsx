@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "智能采购助手 - ERP Agent",
-  description: "基于 Harness Engineering 架构的智能采购助手",
+  title: "跨境电商智能运营",
+  description: "Amazon 市场、产品知识库和 Listing 运营助手",
 };
 
 export default function RootLayout({

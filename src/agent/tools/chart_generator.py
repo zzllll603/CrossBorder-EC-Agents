@@ -283,14 +283,22 @@ def generate_chart(
         sandbox.write_file(params_path, json.dumps(params, ensure_ascii=False))
         sandbox.write_file(script_path, CHART_SCRIPT)
 
-        # 安装依赖（仅首次，后续复用缓存）
-        sandbox.execute("pip install -q matplotlib numpy 2>/dev/null || true", timeout=60)
-
-        # 在沙箱内执行图表生成
-        result = sandbox.execute(f"python {script_path} {params_path}", timeout=30)
+        # 原生扩展由沙箱镜像预装，/workspace 和 /tmp 可以继续保持 noexec。
+        # Matplotlib 的字体缓存写到可写目录。
+        result = sandbox.execute(
+            f"MPLCONFIGDIR=/tmp/matplotlib python {script_path} {params_path}", timeout=30
+        )
 
         # 清理临时文件
         sandbox.execute(f"rm -f {params_path} {script_path} 2>/dev/null || true")
+
+        if result.exit_code != 0 and "ModuleNotFoundError" in result.output:
+            return (
+                "图表生成失败：沙箱缺少绘图依赖。请构建 "
+                "src/agent/backends/Dockerfile.chart-sandbox，"
+                "将 SANDBOX_IMAGE 指向绘图镜像并重新创建沙箱。\n"
+                f"{result.output}"
+            )
 
         # 检查输出是否成功
         if result.exit_code == 0 and "OK:" in result.output:

@@ -1,12 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ChatMessage, InterruptData, TodoItem } from "@/lib/types";
+import SimulatorWorkspace from "@/components/ecommerce/maintenance/workspace";
+import { ChatMessage, InterruptData, ListingDecision } from "@/lib/types";
+import ListingReview from "@/components/interrupt/ListingReview";
+import OperationsLibrary from "@/components/ecommerce/OperationsLibrary";
+import MarketOperations from "@/components/ecommerce/MarketOperations";
+import OperationsTasks from "@/components/ecommerce/OperationsTasks";
 import MessageList from "./MessageList";
 import WelcomeScreen from "./WelcomeScreen";
 import InputBar from "./InputBar";
 import ThinkingIndicator from "./ThinkingIndicator";
-import TodoListPanel from "./TodoListPanel";
 import HarnessPhaseBar from "./HarnessPhaseBar";
 import ToolCallToggle from "@/components/common/ToolCallToggle";
 import InterruptBanner from "@/components/interrupt/InterruptBanner";
@@ -17,8 +21,6 @@ interface Props {
   thinking: boolean;
   interrupted: boolean;
   interruptData: InterruptData | null;
-  todoItems: TodoItem[];
-  todoVisible: boolean;
   pendingQueue: string[];
   phase: string;
   phaseLabel: string;
@@ -26,6 +28,10 @@ interface Props {
   onSupplement: (text: string) => void;
   onApprove: () => void;
   onReject: () => void;
+  onListingReview: (decision: ListingDecision, feedback: string) => void;
+  error: string | null;
+  login: string;
+  signOut: () => Promise<void>;
 }
 
 export default function ChatArea({
@@ -34,8 +40,6 @@ export default function ChatArea({
   thinking,
   interrupted,
   interruptData,
-  todoItems,
-  todoVisible,
   pendingQueue,
   phase,
   phaseLabel,
@@ -43,27 +47,42 @@ export default function ChatArea({
   onSupplement,
   onApprove,
   onReject,
+  onListingReview,
+  error,
+  login,
+  signOut,
 }: Props) {
   const [showToolCalls, setShowToolCalls] = useState(true);
+  const [view, setView] = useState<"chat" | "knowledge" | "listings" | "market" | "tasks" | "maintenance">("chat");
   const hasMessages = messages.length > 0;
 
   return (
-    <main className="flex-1 flex flex-col h-screen bg-gray-50/50 min-w-0">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-gray-50/50">
       {/* 顶部工具栏 */}
-      {hasMessages && (
-        <div className="flex items-center justify-between px-6 py-2 border-b border-gray-100 bg-white/80 backdrop-blur-sm">
-          <span className="text-xs text-gray-400">DeepAgent 智能助手</span>
-          <div className="flex items-center gap-2">
-            <ToolCallToggle show={showToolCalls} onToggle={setShowToolCalls} />
-          </div>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-200 bg-white px-6 py-2">
+        <nav aria-label="运营工作区" className="flex flex-wrap gap-1">
+          {([["chat", "运营对话"], ["tasks", "运营任务"], ["knowledge", "产品知识库"],
+            ["market", "数据与规则"], ["listings", "已批准 Listing"], ["maintenance", "商品数据维护"]] as const).map(([key, label]) =>
+            <button key={key} onClick={() => setView(key)} aria-current={view === key ? "page" : undefined}
+              className={`rounded-md px-3 py-2 text-sm ${view === key ? "bg-blue-50 font-medium text-blue-800" : "text-gray-600 hover:bg-gray-50"}`}>
+              {label}
+            </button>
+          )}
+        </nav>
+        <div className="flex shrink-0 items-center gap-2 text-xs">
+          {view === "chat" && hasMessages && <ToolCallToggle show={showToolCalls} onToggle={setShowToolCalls} />}
+          <span className="hidden max-w-28 truncate text-gray-600 md:inline">{login}</span>
+          <button className="rounded-md px-2 py-2 text-gray-700 hover:bg-gray-50"
+            onClick={() => void signOut().catch(() => undefined)}>退出</button>
         </div>
-      )}
+      </div>
 
-      {/* TODO 任务列表 - 最顶层悬浮（在 main 层级，不被任何父级影响） */}
-      <TodoListPanel items={todoItems} visible={todoVisible} />
+      {view === "market" ? <MarketOperations /> : view === "tasks" ? <OperationsTasks /> :
+        view === "maintenance" ? <SimulatorWorkspace /> :
+        view !== "chat" ? <OperationsLibrary key={view} mode={view} onManageProducts={() => setView("maintenance")} /> : <>
 
       {/* Harness 阶段指示器 */}
-      <HarnessPhaseBar phase={phase} phaseLabel={phaseLabel} visible={streaming || phase === "done"} />
+      <HarnessPhaseBar phase={phase} phaseLabel={phaseLabel} visible={streaming || interrupted} />
 
       {/* 消息区域 / 欢迎页 */}
       {hasMessages ? (
@@ -80,7 +99,9 @@ export default function ChatArea({
       {thinking && <ThinkingIndicator visible={thinking} />}
 
       {/* 中断交互区 */}
-      {interrupted && interruptData && (
+      {interrupted && interruptData?.interrupt_type === "listing_review" ? (
+        <ListingReview key={interruptData.draft_id} data={interruptData} busy={streaming} onDecision={onListingReview} />
+      ) : interrupted && interruptData && (
         <InterruptBanner
           data={interruptData}
           onSupplement={onSupplement}
@@ -90,7 +111,9 @@ export default function ChatArea({
       )}
 
       {/* 输入区 */}
-      <InputBar onSend={onSend} disabled={streaming} queued={pendingQueue.length} />
+      {error && <p role="alert" className="mx-6 text-sm text-red-700">{error}</p>}
+      <InputBar onSend={onSend} disabled={interrupted} queued={pendingQueue.length} />
+      </>}
     </main>
   );
 }

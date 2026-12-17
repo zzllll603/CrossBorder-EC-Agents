@@ -16,6 +16,7 @@ import docker
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Optional
+from requests.exceptions import RequestException
 
 from .custom_opensandbox import CustomOpenSandbox
 from ..log_utils import sandbox_logger
@@ -54,6 +55,7 @@ class SandboxConfig:
 
     # --- 环境变量注入 ---
     env_vars: dict[str, str] = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict)
 
 
 # ============================================================
@@ -61,6 +63,40 @@ class SandboxConfig:
 # ============================================================
 
 _BUILTIN_SECCOMP = str(Path(__file__).parent / "seccomp.json")
+
+
+def _load_seccomp_profile(seccomp_path: str) -> str | None:
+    """读取并验证 seccomp profile，返回可直接交给 Docker Engine 的 JSON 文本。
+
+    ``docker-py`` 的 ``security_opt`` 会将 ``seccomp=...`` 的等号右侧原样发送给
+    Docker Engine。Docker CLI 可以把本机 profile 文件路径转换为内容，但 Docker SDK
+    不会做这一步。在 Windows 上若传入 ``D:\\work\\...\\seccomp.json``，Linux
+    Docker Engine 会把字母 ``D`` 当成 JSON 的第一个字符，因而报：
+    ``Decoding seccomp profile failed: invalid character 'D'``。
+
+    所以这里读取宿主机文件、先通过 ``json.loads`` 验证，再返回压缩后的 JSON 文本。
+    这样无论 Docker Engine 位于 Windows 本机、WSL 还是 Docker Desktop Linux VM，
+    它收到的都是 profile 本身，而不是宿主机路径。
+
+    返回 ``None`` 表示无法安全启用该 profile；调用方仍可按现有配置决定是否继续。
+    """
+    profile_path = Path(seccomp_path)
+    if not profile_path.is_file():
+        sandbox_logger.warning("Seccomp profile not found: %s", profile_path)
+        return None
+
+    try:
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        sandbox_logger.warning("Invalid seccomp profile %s: %s", profile_path, exc)
+        return None
+
+    if not isinstance(profile, dict):
+        sandbox_logger.warning("Invalid seccomp profile %s: root must be a JSON object", profile_path)
+        return None
+
+    # Canonical JSON avoids platform-specific newlines/encoding issues in the Docker API.
+    return json.dumps(profile, ensure_ascii=True, separators=(",", ":"))
 
 
 # ============================================================
@@ -87,21 +123,7 @@ def create_secure_sandbox(config: SandboxConfig | None = None) -> CustomOpenSand
         config = SandboxConfig()
 
     seccomp_path = config.seccomp_path or _BUILTIN_SECCOMP
-    seccomp_profile = None
-    if config.use_seccomp and Path(seccomp_path).exists():
-        with open(seccomp_path, "r") as f:
-            seccomp_profile = f.read()
-
-    client = docker.from_env()
-
-    # 检查容器是否已存在，存在则先移除
-    try:
-        existing = client.containers.get(config.name)
-        sandbox_logger.info(f"Removing existing container: {config.name}")
-        existing.stop(timeout=3)
-        existing.remove(force=True)
-    except docker.errors.NotFound:
-        pass
+    seccomp_profile = _load_seccomp_profile(seccomp_path) if config.use_seccomp else None
 
     # 构建安全参数
     host_config_kwargs = {
@@ -130,10 +152,12 @@ def create_secure_sandbox(config: SandboxConfig | None = None) -> CustomOpenSand
         # 仅添加运行必需的最小 Capability
         host_config_kwargs["cap_add"] = ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE"]
 
-    # seccomp 安全策略
+    # seccomp 安全策略。注意这里必须传 profile 的 JSON 内容，不能传 Windows/Linux
+    # 宿主机路径；Docker SDK 不会像 Docker CLI 一样自动读取该路径。
     security_opts = []
     if seccomp_profile:
-        security_opts.append(f"seccomp={seccomp_path}")
+        security_opts.append(f"seccomp={seccomp_profile}")
+        sandbox_logger.info("Using seccomp profile: %s", seccomp_path)
     security_opts.append("no-new-privileges:true")
     host_config_kwargs["security_opt"] = security_opts
 
@@ -147,6 +171,9 @@ def create_secure_sandbox(config: SandboxConfig | None = None) -> CustomOpenSand
     }
     environment.update(config.env_vars)
 
+    client = docker.from_env(timeout=10)
+    container = None
+    sandbox = None
     try:
         sandbox_logger.info(
             f"Creating secure sandbox: {config.name} "
@@ -154,53 +181,35 @@ def create_secure_sandbox(config: SandboxConfig | None = None) -> CustomOpenSand
             f"cpu={config.cpu_limit}, network={config.network_mode})"
         )
 
-        container = client.containers.run(
+        container = client.containers.create(
             image=config.image,
             name=config.name,
             command="sleep infinity",
-            detach=True,
+            auto_remove=True,
+            labels=config.labels,
             working_dir=config.work_dir,
             environment=environment,
             **host_config_kwargs,
         )
 
-        sandbox_logger.info(
-            f"Secure sandbox created: {config.name} ({container.id[:12]})"
-        )
-
-    except Exception as e:
-        # 安全创建失败时，回退到基础模式
-        sandbox_logger.warning(
-            f"Secure sandbox creation failed ({e}), falling back to basic mode"
-        )
-        try:
-            existing = client.containers.get(config.name)
-            existing.stop(timeout=3)
-            existing.remove(force=True)
-        except docker.errors.NotFound:
-            pass
-
-        container = client.containers.run(
-            image=config.image,
-            name=config.name,
-            command="sleep infinity",
-            detach=True,
-            working_dir=config.work_dir,
-            environment=environment,
-        )
-        sandbox_logger.info(
-            f"Basic sandbox created (fallback): {config.name} ({container.id[:12]})"
-        )
-
-    client.close()
-
-    # 创建 CustomOpenSandbox 实例连接到新容器
-    sandbox = CustomOpenSandbox(container_name=config.name)
-
-    # 初始化运行时环境
-    _init_runtimes(sandbox, config.runtimes)
-
-    return sandbox
+        container.start()
+        sandbox = CustomOpenSandbox(container_name=config.name, work_dir=config.work_dir)
+        _init_runtimes(sandbox, config.runtimes)
+        sandbox_logger.info(f"Secure sandbox created: {config.name} ({container.id[:12]})")
+        return sandbox
+    except BaseException:
+        if container is not None:
+            try:
+                container.remove(force=True)
+            except docker.errors.NotFound:
+                pass
+            except (docker.errors.DockerException, RequestException) as exc:
+                sandbox_logger.warning("Failed to roll back sandbox %s: %s", config.name, exc)
+        if sandbox is not None:
+            sandbox.destroy()
+        raise
+    finally:
+        client.close()
 
 
 # ============================================================

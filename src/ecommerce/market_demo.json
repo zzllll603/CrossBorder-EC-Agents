@@ -1,0 +1,90 @@
+{
+  "DE": {
+    "competitors": [
+      {"asin":"B0DEWATCH1","brand":"Demo Nord","title":"Rechteckige Damenuhr mit Silikonarmband","selling_points":["rectangular case","silicone strap"],"snapshots":[{"captured_at":"2026-09-01","price":29.99,"rating":4.4,"review_count":113},{"captured_at":"2026-10-01","price":31.99,"rating":4.4,"review_count":126}],"reviews":[{"content":"Leicht am Handgelenk","sentiment":"positive","topic":"comfort","rating":5,"captured_at":"2026-10-01"},{"content":"Armband für mich zu kurz","sentiment":"negative","topic":"strap_fit","rating":2,"captured_at":"2026-10-01"}]},
+      {"asin":"B0DEWATCH2","brand":"Demo Alba","title":"Kleine Damen Armbanduhr mit Lederband","selling_points":["compact dial","leather strap"],"snapshots":[{"captured_at":"2026-09-01","price":37.9,"rating":4.2,"review_count":89},{"captured_at":"2026-10-01","price":39.9,"rating":4.2,"review_count":102}],"reviews":[{"content":"Das kleine Zifferblatt gefällt mir","sentiment":"positive","topic":"size","rating":5,"captured_at":"2026-10-01"},{"content":"Die Zeiger sind abends schwer zu lesen","sentiment":"negative","topic":"low_light_readability","rating":2,"captured_at":"2026-10-01"}]},
+      {"asin":"B0DEWATCH3","brand":"Demo Vale","title":"Schlichte Damenuhr mit Edelstahlarmband","selling_points":["minimal design","steel bracelet"],"snapshots":[{"captured_at":"2026-09-01","price":42.5,"rating":4.5,"review_count":156},{"captured_at":"2026-10-01","price":44.5,"rating":4.5,"review_count":169}],"reviews":[{"content":"Wirkt schlicht und elegant","sentiment":"positive","topic":"design","rating":5,"captured_at":"2026-10-01"},{"content":"Der Verschluss ist anfangs schwergängig","sentiment":"negative","topic":"clasp","rating":2,"captured_at":"2026-10-01"}]}
+    ],
+    "keywords": [
+      {"keyword":"damenuhr","kind":"core","metrics":[{"captured_at":"2026-09-01","search_volume":5300,"competition":0.8},{"captured_at":"2026-10-01","search_volume":5320,"competition":0.8}]},
+      {"keyword":"rechteckige damenuhr","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":920,"competition":0.51},{"captured_at":"2026-10-01","search_volume":940,"competition":0.51}]},
+      {"keyword":"damenuhr silikonarmband","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":610,"competition":0.38},{"captured_at":"2026-10-01","search_volume":630,"competition":0.38}]},
+      {"keyword":"kleine damenuhr","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":455,"competition":0.48},{"captured_at":"2026-10-01","search_volume":475,"competition":0.48}]},
+      {"keyword":"quarz damenuhr","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":380,"competition":0.4},{"captured_at":"2026-10-01","search_volume":400,"competition":0.4}]}
+    ]
+  },
+  "UK": {
+    "competitors": [
+      {"asin":"B0UKWATCH1","brand":"Demo Wren","title":"Rectangular women's watch with silicone strap","selling_points":["rectangular case","silicone strap"],"snapshots":[{"captured_at":"2026-09-01","price":29.99,"rating":4.4,"review_count":113},{"captured_at":"2026-10-01","price":31.99,"rating":4.4,"review_count":126}],"reviews":[{"content":"Light on the wrist","sentiment":"positive","topic":"comfort","rating":5,"captured_at":"2026-10-01"},{"content":"The strap felt too short","sentiment":"negative","topic":"strap_fit","rating":2,"captured_at":"2026-10-01"}]},
+      {"asin":"B0UKWATCH2","brand":"Demo Ash","title":"Small ladies' watch with leather strap","selling_points":["compact dial","leather strap"],"snapshots":[{"captured_at":"2026-09-01","price":37.9,"rating":4.2,"review_count":89},{"captured_at":"2026-10-01","price":39.9,"rating":4.2,"review_count":102}],"reviews":[{"content":"I like the small dial","sentiment":"positive","topic":"size","rating":5,"captured_at":"2026-10-01"},{"content":"Hard to read in the evening","sentiment":"negative","topic":"low_light_readability","rating":2,"captured_at":"2026-10-01"}]},
+      {"asin":"B0UKWATCH3","brand":"Demo Cove","title":"Minimal ladies' watch with steel bracelet","selling_points":["minimal design","steel bracelet"],"snapshots":[{"captured_at":"2026-09-01","price":42.5,"rating":4.5,"review_count":156},{"captured_at":"2026-10-01","price":44.5,"rating":4.5,"review_count":169}],"reviews":[{"content":"Simple and elegant","sentiment":"positive","topic":"design","rating":5,"captured_at":"2026-10-01"},{"content":"The clasp was stiff at first","sentiment":"negative","topic":"clasp","rating":2,"captured_at":"2026-10-01"}]}
+    ],
+    "keywords": [
+      {"keyword":"ladies watch","kind":"core","metrics":[{"captured_at":"2026-09-01","search_volume":5300,"competition":0.8},{"captured_at":"2026-10-01","search_volume":5320,"competition":0.8}]},
+      {"keyword":"rectangular ladies watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":920,"competition":0.51},{"captured_at":"2026-10-01","search_volume":940,"competition":0.51}]},
+      {"keyword":"ladies silicone strap watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":610,"competition":0.38},{"captured_at":"2026-10-01","search_volume":630,"competition":0.38}]},
+      {"keyword":"small ladies watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":455,"competition":0.48},{"captured_at":"2026-10-01","search_volume":475,"competition":0.48}]},
+      {"keyword":"ladies quartz watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":380,"competition":0.4},{"captured_at":"2026-10-01","search_volume":400,"competition":0.4}]}
+    ]
+  },
+  "US": {
+    "competitors": [
+      {"asin":"B0USWATCH1","brand":"Demo Cedar","title":"Women's rectangular watch with silicone band","selling_points":["rectangular case","silicone strap"],"snapshots":[{"captured_at":"2026-09-01","price":29.99,"rating":4.4,"review_count":113},{"captured_at":"2026-10-01","price":31.99,"rating":4.4,"review_count":126}],"reviews":[{"content":"Light on my wrist","sentiment":"positive","topic":"comfort","rating":5,"captured_at":"2026-10-01"},{"content":"Band was shorter than expected","sentiment":"negative","topic":"strap_fit","rating":2,"captured_at":"2026-10-01"}]},
+      {"asin":"B0USWATCH2","brand":"Demo Lake","title":"Small women's watch with leather band","selling_points":["compact dial","leather strap"],"snapshots":[{"captured_at":"2026-09-01","price":37.9,"rating":4.2,"review_count":89},{"captured_at":"2026-10-01","price":39.9,"rating":4.2,"review_count":102}],"reviews":[{"content":"The small dial looks great","sentiment":"positive","topic":"size","rating":5,"captured_at":"2026-10-01"},{"content":"Hands are hard to see in low light","sentiment":"negative","topic":"low_light_readability","rating":2,"captured_at":"2026-10-01"}]},
+      {"asin":"B0USWATCH3","brand":"Demo Elm","title":"Minimal women's watch with steel bracelet","selling_points":["minimal design","steel bracelet"],"snapshots":[{"captured_at":"2026-09-01","price":42.5,"rating":4.5,"review_count":156},{"captured_at":"2026-10-01","price":44.5,"rating":4.5,"review_count":169}],"reviews":[{"content":"Nice minimalist look","sentiment":"positive","topic":"design","rating":5,"captured_at":"2026-10-01"},{"content":"The clasp takes some effort","sentiment":"negative","topic":"clasp","rating":2,"captured_at":"2026-10-01"}]}
+    ],
+    "keywords": [
+      {"keyword":"women's watch","kind":"core","metrics":[{"captured_at":"2026-09-01","search_volume":5300,"competition":0.8},{"captured_at":"2026-10-01","search_volume":5320,"competition":0.8}]},
+      {"keyword":"rectangular women's watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":920,"competition":0.51},{"captured_at":"2026-10-01","search_volume":940,"competition":0.51}]},
+      {"keyword":"women's silicone band watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":610,"competition":0.38},{"captured_at":"2026-10-01","search_volume":630,"competition":0.38}]},
+      {"keyword":"small women's watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":455,"competition":0.48},{"captured_at":"2026-10-01","search_volume":475,"competition":0.48}]},
+      {"keyword":"women's quartz watch","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":380,"competition":0.4},{"captured_at":"2026-10-01","search_volume":400,"competition":0.4}]}
+    ]
+  },
+  "CN": {
+    "competitors": [
+      {
+        "asin": "CN-DEMO-WATCH-01", "brand": "示例品牌甲", "title": "矩形硅胶表带女士手表",
+        "selling_points": ["矩形表盘", "硅胶表带"],
+        "snapshots": [
+          {"captured_at":"2026-09-01","price":119,"rating":4.4,"review_count":93},
+          {"captured_at":"2026-10-01","price":129,"rating":4.5,"review_count":105}
+        ],
+        "reviews": [
+          {"content":"戴在手腕上比较轻，通勤时很方便。","sentiment":"positive","topic":"comfort","rating":5,"captured_at":"2026-10-01"},
+          {"content":"我的手腕偏粗，表带长度不太够。","sentiment":"negative","topic":"strap_fit","rating":2,"captured_at":"2026-10-01"}
+        ]
+      },
+      {
+        "asin": "CN-DEMO-WATCH-02", "brand": "示例品牌乙", "title": "小表盘皮革表带女士腕表",
+        "selling_points": ["小表盘", "皮革表带"],
+        "snapshots": [
+          {"captured_at":"2026-09-01","price":159,"rating":4.3,"review_count":67},
+          {"captured_at":"2026-10-01","price":159,"rating":4.2,"review_count":79}
+        ],
+        "reviews": [
+          {"content":"适合细手腕，表盘大小正好。","sentiment":"positive","topic":"size","rating":5,"captured_at":"2026-10-01"},
+          {"content":"光线暗时不容易看清指针。","sentiment":"negative","topic":"low_light_readability","rating":2,"captured_at":"2026-10-01"}
+        ]
+      },
+      {
+        "asin": "CN-DEMO-WATCH-03", "brand": "示例品牌丙", "title": "简约钢带女士石英腕表",
+        "selling_points": ["简约设计", "钢制表带"],
+        "snapshots": [
+          {"captured_at":"2026-09-01","price":189,"rating":4.6,"review_count":128},
+          {"captured_at":"2026-10-01","price":199,"rating":4.5,"review_count":145}
+        ],
+        "reviews": [
+          {"content":"外观简洁，搭配衬衫很合适。","sentiment":"positive","topic":"design","rating":5,"captured_at":"2026-10-01"},
+          {"content":"表扣刚开始有点难打开。","sentiment":"negative","topic":"clasp","rating":2,"captured_at":"2026-10-01"}
+        ]
+      }
+    ],
+    "keywords": [
+      {"keyword":"女士手表","kind":"core","metrics":[{"captured_at":"2026-09-01","search_volume":4600,"competition":0.75},{"captured_at":"2026-10-01","search_volume":4900,"competition":0.77}]},
+      {"keyword":"矩形女士手表","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":780,"competition":0.45},{"captured_at":"2026-10-01","search_volume":830,"competition":0.47}]},
+      {"keyword":"硅胶表带女士手表","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":530,"competition":0.37},{"captured_at":"2026-10-01","search_volume":570,"competition":0.38}]},
+      {"keyword":"女士石英腕表","kind":"long_tail","metrics":[{"captured_at":"2026-09-01","search_volume":420,"competition":0.39},{"captured_at":"2026-10-01","search_volume":450,"competition":0.41}]}
+    ]
+  }
+}

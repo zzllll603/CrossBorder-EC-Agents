@@ -1,13 +1,12 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { ChatMessage, ToolCallInfo, SSEEvent, InterruptData, TodoItem } from "@/lib/types";
+import { ChatMessage, ToolCallInfo, SSEEvent, InterruptData, TaskProgressEntry } from "@/lib/types";
 import { streamChat, resumeChat } from "@/lib/api";
 import { useSSE } from "./useSSE";
 
-const USER_ID = "user-001";
-const USERNAME = "采购管理员";
+const USERNAME = "运营人员";
 
 export type HarnessPhase = "idle" | "thinking" | "planning" | "executing" | "reviewing" | "done";
 
@@ -19,43 +18,64 @@ export function useChat() {
   const [interruptData, setInterruptData] = useState<InterruptData | null>(null);
   const [threadId, setThreadId] = useState<string>(uuidv4());
   const [error, setError] = useState<string | null>(null);
-  const [todoItems, setTodoItems] = useState<TodoItem[]>([]);
-  const [todoVisible, setTodoVisible] = useState(false);
   const [phase, setPhase] = useState<HarnessPhase>("idle");
   const [phaseLabel, setPhaseLabel] = useState("");
   const [pendingQueue, setPendingQueue] = useState<string[]>([]);
 
   const assistantMsgRef = useRef<string>("");
+  const assistantIdRef = useRef<string>(uuidv4());
+  const assistantTimestampRef = useRef(Date.now());
+  const taskProgressRef = useRef<TaskProgressEntry[]>([]);
   const toolCallsRef = useRef<ToolCallInfo[]>([]);
   const currentToolIdRef = useRef<string>("");
   const pendingQueueRef = useRef<string[]>([]);
 
   const resetAssistantState = useCallback(() => {
+    assistantIdRef.current = uuidv4();
+    assistantTimestampRef.current = Date.now();
     assistantMsgRef.current = "";
+    taskProgressRef.current = [];
     toolCallsRef.current = [];
     currentToolIdRef.current = "";
   }, []);
 
   const updateAssistantMessage = useCallback(() => {
+    const updated: ChatMessage = {
+      id: assistantIdRef.current,
+      role: "assistant",
+      content: assistantMsgRef.current,
+      toolCalls: toolCallsRef.current,
+      taskProgress: taskProgressRef.current,
+      timestamp: assistantTimestampRef.current,
+    };
     setMessages((prev) => {
-      const lastMsg = prev[prev.length - 1];
-      const updated: ChatMessage = {
-        id: lastMsg?.role === "assistant" ? lastMsg.id : uuidv4(),
-        role: "assistant",
-        content: assistantMsgRef.current,
-        toolCalls: [...toolCallsRef.current],
-        timestamp: Date.now(),
-      };
-      if (lastMsg?.role === "assistant") {
-        return [...prev.slice(0, -1), updated];
-      }
-      return [...prev, updated];
+      if (!prev.some((message) => message.id === updated.id)) return [...prev, updated];
+      return prev.map((message) => message.id === updated.id ? updated : message);
     });
   }, []);
 
   const handleEvent = useCallback(
     (event: SSEEvent) => {
       switch (event.type) {
+        case "assistant_start":
+          assistantIdRef.current = event.messageId;
+          assistantTimestampRef.current = Date.parse(event.timestamp) || Date.now();
+          assistantMsgRef.current = event.content;
+          toolCallsRef.current = event.toolCalls;
+          taskProgressRef.current = event.taskProgress;
+          if (event.content || event.toolCalls.length || event.taskProgress.length) updateAssistantMessage();
+          break;
+
+        case "task_progress": {
+          if (event.messageId !== assistantIdRef.current) break;
+          const previous = taskProgressRef.current;
+          taskProgressRef.current = previous.some((entry) => entry.id === event.entry.id)
+            ? previous.map((entry) => entry.id === event.entry.id ? event.entry : entry)
+            : [...previous, event.entry];
+          updateAssistantMessage();
+          break;
+        }
+
         case "token":
           assistantMsgRef.current += event.content;
           updateAssistantMessage();
@@ -76,7 +96,7 @@ export function useChat() {
 
         case "tool_args": {
           toolCallsRef.current = toolCallsRef.current.map((tc) =>
-            tc.id === currentToolIdRef.current
+            tc.id === (event.id || currentToolIdRef.current)
               ? { ...tc, args: tc.args + event.args }
               : tc
           );
@@ -86,8 +106,8 @@ export function useChat() {
 
         case "tool_result": {
           toolCallsRef.current = toolCallsRef.current.map((tc) =>
-            tc.name === event.name && tc.status === "running"
-              ? { ...tc, result: event.content, status: "done" as const }
+            (event.id ? tc.id === event.id : tc.name === event.name && tc.status === "running")
+              ? { ...tc, result: event.content, status: event.status ?? "done" }
               : tc
           );
           updateAssistantMessage();
@@ -96,7 +116,7 @@ export function useChat() {
 
         case "tool_end": {
           toolCallsRef.current = toolCallsRef.current.map((tc) =>
-            tc.id === event.id ? { ...tc, status: "done" as const } : tc
+            tc.id === event.id ? { ...tc, status: event.status ?? "done" } : tc
           );
           updateAssistantMessage();
           break;
@@ -104,7 +124,7 @@ export function useChat() {
 
         case "interrupt":
           setInterrupted(true);
-          setInterruptData(event.data);
+          setInterruptData(event);
           break;
 
         case "thinking":
@@ -113,8 +133,7 @@ export function useChat() {
             setPhase("thinking");
             setPhaseLabel("💭 深度思考中");
           } else {
-            // 延迟结束 thinking，保证动画至少显示 800ms
-            setTimeout(() => setThinking(false), 800);
+            setThinking(false);
           }
           break;
 
@@ -123,63 +142,22 @@ export function useChat() {
           setPhaseLabel(event.label);
           break;
 
-        case "todo_update": {
-          // 新格式：后端直接发送 todos 数组
-          if (event.todos && Array.isArray(event.todos)) {
-            const items: TodoItem[] = event.todos.map((t) => ({
-              id: t.id || `todo-${Math.random().toString(36).slice(2)}`,
-              content: t.content || "",
-              status: (t.status as TodoItem["status"]) || "pending",
-            }));
-            setTodoItems(items);
-            setTodoVisible(true);
-          } else if (event.status_change === "executing") {
-            // 执行阶段：将所有 pending 改为 in_progress
-            setTodoItems((prev) =>
-              prev.map((item) =>
-                item.status === "pending" ? { ...item, status: "in_progress" as const } : item
-              )
-            );
-          } else if (event.args) {
-            // 兼容旧格式
-            try {
-              const args = JSON.parse(event.args);
-              if (args.todos && Array.isArray(args.todos)) {
-                const items: TodoItem[] = args.todos.map((t: Record<string, unknown>, i: number) => ({
-                  id: (t.id as string) || `todo-${i}`,
-                  content: (t.content as string) || "",
-                  status: (t.status as TodoItem["status"]) || "pending",
-                }));
-                setTodoItems(items);
-                setTodoVisible(true);
-              }
-            } catch {
-              // 解析失败静默处理
-            }
-          }
+        case "error":
+          setError(event.message);
           break;
-        }
-
         case "done":
           setStreaming(false);
-          setPhase("done");
-          setPhaseLabel("✅ 完成");
-          setTodoItems((prev) =>
-            prev.map((item) =>
-              item.status !== "cancelled" ? { ...item, status: "complete" as const } : item
-            )
-          );
+          setThinking(false);
           if (event.interrupted) {
             setInterrupted(true);
+            setPhase("reviewing");
+            setPhaseLabel("等待人工审核");
+            break;
           }
-          // 检查排队队列，有消息自动发出
-          const q = pendingQueueRef.current;
-          if (q.length > 0) {
-            const next = q.shift()!;
-            setPendingQueue([...q]);
-            // 延迟一帧发送，确保 streaming 状态已更新
-            setTimeout(() => doSend(next), 50);
-          }
+          setInterrupted(false);
+          setInterruptData(null);
+          setPhase("done");
+          setPhaseLabel("✅ 完成");
           break;
       }
     },
@@ -204,8 +182,6 @@ export function useChat() {
       setInterrupted(false);
       setInterruptData(null);
       setThinking(false);
-      setTodoItems([]);
-      setTodoVisible(false);
       setPhase("idle");
       setPhaseLabel("");
       resetAssistantState();
@@ -224,7 +200,6 @@ export function useChat() {
           {
             message: content.trim(),
             thread_id: threadId,
-            user_id: USER_ID,
             username: USERNAME,
           },
           onChunk,
@@ -237,7 +212,7 @@ export function useChat() {
 
   const sendMessage = useCallback(
     (content: string) => {
-      if (!content.trim()) return;
+      if (!content.trim() || interrupted) return;
 
       if (streaming) {
         // 正在回答：加入排队队列，回答完后自动发送
@@ -249,13 +224,20 @@ export function useChat() {
 
       doSend(content.trim());
     },
-    [streaming, doSend]
+    [streaming, interrupted, doSend]
   );
+
+  useEffect(() => {
+    if (streaming || interrupted || error || !pendingQueueRef.current.length) return;
+    const next = pendingQueueRef.current.shift();
+    setPendingQueue([...pendingQueueRef.current]);
+    if (next) doSend(next);
+  }, [streaming, interrupted, error, doSend]);
 
   const resumeWith = useCallback(
     (resumeData: Record<string, unknown>) => {
-      setInterrupted(false);
-      setInterruptData(null);
+      if (streaming) return;
+      setError(null);
       setStreaming(true);
       resetAssistantState();
 
@@ -267,16 +249,19 @@ export function useChat() {
         )
       );
     },
-    [threadId, start, resetAssistantState]
+    [threadId, start, resetAssistantState, streaming]
   );
 
   const newChat = useCallback(() => {
     abort();
     setMessages([]);
     setStreaming(false);
+    setThinking(false);
     setInterrupted(false);
     setInterruptData(null);
     setError(null);
+    setPhase("idle");
+    setPhaseLabel("");
     setThreadId(uuidv4());
     setPendingQueue([]);
     pendingQueueRef.current = [];
@@ -284,13 +269,18 @@ export function useChat() {
   }, [abort, resetAssistantState]);
 
   const loadThread = useCallback(
-    (id: string, msgs: ChatMessage[]) => {
+    (id: string, msgs: ChatMessage[], pending: InterruptData | null = null) => {
       abort();
       setThreadId(id);
       setMessages(msgs);
       setStreaming(false);
-      setInterrupted(false);
-      setInterruptData(null);
+      setInterrupted(Boolean(pending));
+      setInterruptData(pending);
+      setThinking(false);
+      setPhase(pending ? "reviewing" : "idle");
+      setPhaseLabel(pending ? "等待人工审核" : "");
+      setPendingQueue([]);
+      pendingQueueRef.current = [];
       setError(null);
       resetAssistantState();
     },
@@ -305,8 +295,6 @@ export function useChat() {
     interruptData,
     threadId,
     error,
-    todoItems,
-    todoVisible,
     pendingQueue,
     phase,
     phaseLabel,

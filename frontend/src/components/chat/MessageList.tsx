@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { ChatMessage } from "@/lib/types";
+import { useOperationProgress } from "@/hooks/useOperationProgress";
 import MessageBubble from "./MessageBubble";
 
 interface Props {
@@ -11,41 +12,56 @@ interface Props {
 }
 
 export default function MessageList({ messages, streaming, showToolCalls }: Props) {
+  const progressForMessage = useOperationProgress(messages);
   const containerRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const userScrolledUp = useRef(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const lastScrollTop = useRef(0);
 
-  // 检测用户是否手动滚动了（不在底部）
-  const handleScroll = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const threshold = 80;
-    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
-    userScrolledUp.current = !isNearBottom;
+  useLayoutEffect(() => {
+    const viewport = containerRef.current;
+    const content = contentRef.current;
+    if (!viewport || !content) return;
+
+    // 工具卡片、流式正文和审核面板都可能改变可滚动范围。
+    const scrollToLatest = () => {
+      if (!followLatest.current) return;
+      viewport.scrollTop = viewport.scrollHeight;
+      lastScrollTop.current = viewport.scrollTop;
+    };
+    const observer = new ResizeObserver(scrollToLatest);
+    observer.observe(content);
+    observer.observe(viewport);
+    scrollToLatest();
+    return () => observer.disconnect();
   }, []);
-
-  // 自动滚到底部（仅在用户没有手动上翻时）
-  useEffect(() => {
-    if (!userScrolledUp.current) {
-      bottomRef.current?.scrollIntoView({ behavior: streaming ? "smooth" : "auto" });
-    }
-  }, [messages, streaming]);
 
   return (
     <div
       ref={containerRef}
-      onScroll={handleScroll}
-      className="flex-1 overflow-y-auto px-6 py-4 space-y-4"
+      onScroll={({ currentTarget }) => {
+        const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+        const scrolledUp = scrollTop < lastScrollTop.current;
+        lastScrollTop.current = scrollTop;
+        if (scrollHeight - scrollTop - clientHeight < 80) {
+          followLatest.current = true;
+        } else if (scrolledUp) {
+          followLatest.current = false;
+        }
+      }}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
     >
-      {messages.map((msg, idx) => (
-        <MessageBubble
-          key={msg.id}
-          message={msg}
-          isStreaming={streaming && idx === messages.length - 1 && msg.role === "assistant"}
-          showToolCalls={showToolCalls}
-        />
-      ))}
-      <div ref={bottomRef} />
+      <div ref={contentRef} className="space-y-4 px-6 py-4">
+        {messages.map((msg, idx) => (
+          <MessageBubble
+            key={msg.id}
+            message={msg}
+            taskProgress={progressForMessage(msg)}
+            isStreaming={streaming && idx === messages.length - 1 && msg.role === "assistant"}
+            showToolCalls={showToolCalls}
+          />
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,0 +1,238 @@
+"""Localized sample copy for the French, Italian, Spanish and Chinese fixtures."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class LocalCopy:
+    product_labels: tuple[tuple[str, str], ...]
+    materials: dict[str, str]
+    movements: dict[str, str]
+    bullets: tuple[str, ...]
+    description: str
+    reviews: tuple[tuple[str, str], ...]
+    keywords: tuple[str, ...]
+    reviewer_prefix: str
+
+
+LOCAL_COPY = {
+    "FR": LocalCopy(
+        product_labels=(
+            ("Montre rectangulaire à quartz pour femme", "Vert sauge"),
+            ("Petite montre femme à bracelet en cuir", "Marron châtaigne"),
+            ("Montre analogique femme à bracelet milanais", "Argenté"),
+            ("Montre de sport numérique pour femme", "Anthracite"),
+            ("Montre ronde à quartz à bracelet en nylon", "Bleu marine"),
+            ("Montre-bijou ovale pour femme", "Or rose"),
+            ("Montre automatique femme en acier inoxydable", "Argent et or"),
+            ("Montre mécanique femme à remontage manuel", "Gris ardoise"),
+        ),
+        materials={"steel": "acier inoxydable", "resin": "résine", "silicone": "silicone", "leather": "cuir",
+                   "mesh": "maille milanaise", "nylon": "nylon"},
+        movements={"quartz": "à quartz", "digital": "numérique", "automatic": "automatique",
+                   "mechanical": "mécanique à remontage manuel"},
+        bullets=(
+            "Mouvement {movement}",
+            "Boîtier en {case}, diamètre de {diameter} mm et épaisseur de {thickness} mm",
+            "Bracelet en {strap} de {width} mm, coloris {color}",
+            "Étanchéité de {resistance} ATM selon la fiche produit",
+            "Contenu : une montre, un coffret et un guide de démarrage",
+        ),
+        description=("La montre {brand} {model} associe un boîtier en {case} à un bracelet en {strap}. "
+                     "Le modèle {color} est livré dans un coffret avec un guide. "
+                     "Vérifiez la taille du boîtier et la largeur du bracelet avant de choisir."),
+        reviews=(
+            ("Pratique au bureau", "Je la porte depuis deux semaines au travail. Elle ne se prend pas dans la manche de ma chemise."),
+            ("Fermoir un peu dur au début", "Le fermoir résistait à l'ouverture au début. Depuis quelques jours, je l'attache sans effort."),
+            ("Trop serrée pour mon poignet", "Même au réglage le plus large, le bracelet me serre. Elle conviendra sans doute à un poignet plus fin."),
+            ("Lecture facile", "Je lis l'heure d'un coup d'œil à la lumière du jour. Après une semaine, je n'ai remarqué aucun décalage."),
+            ("Peu lisible dans la pénombre", "L'affichage est net en journée. Dans une pièce sombre, je dois approcher la montre."),
+            ("Le fermoir s'ouvre", "Le bracelet s'est ouvert plusieurs fois en enfilant mon manteau. J'ai renvoyé la montre."),
+            ("Un cadeau bien emballé", "Le coffret est arrivé intact. Une notice plus détaillée m'aurait aidée à régler l'heure."),
+            ("Confortable toute la journée", "Après une longue journée, le bracelet reste agréable et ne tourne pas sur mon poignet."),
+            ("Dimensions conformes", "J'ai vérifié le diamètre avant de commander. La taille correspond à ce que j'attendais."),
+            ("Petites rayures sur le boîtier", "Quelques rayures fines sont apparues rapidement. La lecture de l'heure reste facile."),
+            ("Bracelet rigide au départ", "Le bracelet était un peu raide la première semaine et ne reposait pas tout à fait à plat."),
+            ("Un style discret", "Le rendu est sobre à la lumière du jour et la montre s'accorde avec mes tenues habituelles."),
+            ("Bien sur un poignet fin", "La taille du cadran me convient. J'aurais toutefois apprécié un réglage supplémentaire."),
+            ("Finitions soignées", "Le bord du boîtier est lisse et le bracelet s'ajuste bien. Rien ne bouge après plusieurs semaines."),
+            ("Couleur fidèle dehors", "Le bracelet paraissait plus foncé dans le coffret. À la fenêtre, la couleur correspond à la fiche."),
+            ("Il manque une étape dans le guide", "Le premier réglage a pris du temps, car une étape n'était illustrée que par une petite image."),
+        ),
+        keywords=(
+            "montre femme", "montre bracelet femme", "montre analogique femme", "montre quartz femme",
+            "petite montre femme", "montre sport femme", "montre rectangulaire femme", "montre femme bracelet silicone",
+            "montre femme vert sauge", "montre femme boîtier 33 mm", "montre femme bracelet cuir marron",
+            "petite montre femme 28 mm", "montre femme argentée bracelet milanais", "montre femme maille milanaise acier",
+            "montre numérique sport femme", "montre femme numérique 10 atm", "montre femme légère bracelet textile",
+            "montre femme bleu marine bracelet nylon", "montre ovale femme or rose", "montre à offrir à une femme",
+            "petite montre ovale femme", "montre automatique femme acier inoxydable", "montre automatique femme bicolore",
+            "montre mécanique femme remontage manuel", "montre femme pour le bureau", "montre femme veylune arc",
+            "montre femme orvellen studio", "montre femme poignet fin",
+        ),
+        reviewer_prefix="NotesMontre",
+    ),
+    "IT": LocalCopy(
+        product_labels=(
+            ("Orologio rettangolare al quarzo da donna", "Verde salvia"),
+            ("Orologio piccolo da donna con cinturino in pelle", "Marrone castagna"),
+            ("Orologio analogico da donna con maglia milanese", "Argento"),
+            ("Orologio sportivo digitale da donna", "Antracite"),
+            ("Orologio tondo al quarzo con cinturino in nylon", "Blu notte"),
+            ("Orologio gioiello ovale da donna", "Oro rosa"),
+            ("Orologio automatico da donna in acciaio", "Argento e oro"),
+            ("Orologio meccanico da donna a carica manuale", "Grigio ardesia"),
+        ),
+        materials={"steel": "acciaio inossidabile", "resin": "resina", "silicone": "silicone", "leather": "pelle",
+                   "mesh": "maglia milanese in acciaio", "nylon": "nylon"},
+        movements={"quartz": "al quarzo", "digital": "digitale", "automatic": "automatico",
+                   "mechanical": "meccanico a carica manuale"},
+        bullets=(
+            "Movimento {movement}",
+            "Cassa in {case}, diametro di {diameter} mm e spessore di {thickness} mm",
+            "Cinturino in {strap} largo {width} mm, colore {color}",
+            "Resistenza all'acqua: {resistance} ATM secondo la scheda tecnica",
+            "La confezione include l'orologio, una scatola e una guida rapida",
+        ),
+        description=("L'orologio {brand} {model} abbina una cassa in {case} a un cinturino in {strap}. "
+                     "La versione {color} viene fornita con una scatola e una guida rapida. "
+                     "Prima di ordinare, consultare le misure della cassa e del cinturino."),
+        reviews=(
+            ("Comodo per il lavoro", "Lo indosso in ufficio da due settimane. Non si impiglia nel polsino della camicia."),
+            ("Chiusura da rodare", "All'inizio la chiusura era dura. Dopo qualche giorno sono riuscita ad allacciarla senza fatica."),
+            ("Troppo stretto", "Anche all'ultima posizione il cinturino mi stringe. Potrebbe andare bene a chi ha un polso più sottile."),
+            ("Ora leggibile a colpo d'occhio", "Di giorno leggo subito l'ora. Dopo una settimana non ho notato scarti."),
+            ("Fatico a leggerlo al buio", "Il display è chiaro di giorno. In una stanza poco illuminata devo avvicinare l'orologio."),
+            ("La chiusura si apriva", "Il cinturino si è aperto più volte mentre indossavo il cappotto. Ho restituito l'orologio."),
+            ("Confezione adatta a un regalo", "La scatola è arrivata integra. Per impostare l'ora avrei preferito istruzioni più dettagliate."),
+            ("Si porta tutto il giorno", "Il cinturino è comodo anche dopo molte ore. L'orologio non scivola sul mio polso."),
+            ("Dimensioni come da scheda", "Avevo controllato il diametro prima dell'acquisto. Al polso è della misura che mi aspettavo."),
+            ("Qualche segno sulla cassa", "Dopo poco tempo ho visto dei graffi sottili. La lettura dell'ora resta buona."),
+            ("Cinturino un po' rigido", "La prima settimana il cinturino era rigido. La misura andava bene, ma non aderiva del tutto."),
+            ("Stile essenziale", "La finitura risulta discreta alla luce del giorno. Si abbina ai vestiti semplici che uso spesso."),
+            ("Sta bene su un polso piccolo", "Il quadrante ha una buona proporzione sul mio polso. Avrei voluto una regolazione in più."),
+            ("Bordi rifiniti bene", "La cassa ha bordi lisci e il cinturino aderisce. Dopo alcune settimane è ancora tutto saldo."),
+            ("Colore fedele alla luce naturale", "Appena aperta la scatola, il cinturino sembrava più scuro. Vicino alla finestra è come nella foto."),
+            ("Istruzioni da migliorare", "La prima regolazione ha richiesto tempo perché un passaggio era indicato solo con una piccola figura."),
+        ),
+        keywords=(
+            "orologio donna", "orologio da polso donna", "orologio analogico donna", "orologio quarzo donna",
+            "orologio piccolo donna", "orologio sportivo donna", "orologio rettangolare donna",
+            "orologio donna cinturino silicone", "orologio donna verde salvia", "orologio donna cassa 33 mm",
+            "orologio donna cinturino pelle marrone", "orologio piccolo donna 28 mm", "orologio donna maglia milanese argento",
+            "orologio donna maglia milanese acciaio", "orologio sportivo digitale donna", "orologio digitale donna 10 atm",
+            "orologio leggero donna cinturino in tessuto", "orologio donna blu notte nylon", "orologio ovale donna oro rosa",
+            "orologio regalo donna", "orologio ovale piccolo donna", "orologio automatico donna acciaio",
+            "orologio automatico bicolore donna", "orologio donna meccanico carica manuale", "orologio da ufficio donna",
+            "orologio donna veylune arc", "orologio orvellen studio donna", "orologio donna polso sottile",
+        ),
+        reviewer_prefix="NoteOrologio",
+    ),
+    "ES": LocalCopy(
+        product_labels=(
+            ("Reloj rectangular de cuarzo para mujer", "Verde salvia"),
+            ("Reloj pequeño de mujer con correa de piel", "Marrón castaño"),
+            ("Reloj analógico de mujer con malla milanesa", "Plateado"),
+            ("Reloj deportivo digital de mujer", "Antracita"),
+            ("Reloj redondo de cuarzo con correa de nailon", "Azul marino"),
+            ("Reloj ovalado tipo joya para mujer", "Oro rosa"),
+            ("Reloj automático de mujer en acero inoxidable", "Plata y oro"),
+            ("Reloj mecánico de mujer de cuerda manual", "Gris pizarra"),
+        ),
+        materials={"steel": "acero inoxidable", "resin": "resina", "silicone": "silicona", "leather": "piel",
+                   "mesh": "malla milanesa de acero", "nylon": "nailon"},
+        movements={"quartz": "de cuarzo", "digital": "digital", "automatic": "automático",
+                   "mechanical": "mecánico de cuerda manual"},
+        bullets=(
+            "Movimiento {movement}",
+            "Caja de {case} de {diameter} mm de diámetro y {thickness} mm de grosor",
+            "Correa de {strap} de {width} mm de ancho, color {color}",
+            "Resistencia al agua de {resistance} ATM según la ficha técnica",
+            "Incluye el reloj, un estuche y una guía rápida",
+        ),
+        description=("El reloj {brand} {model} combina una caja de {case} con una correa de {strap}. "
+                     "La versión en {color} se entrega en un estuche con una guía rápida. "
+                     "Consulta las medidas de la caja y de la correa antes de elegir."),
+        reviews=(
+            ("Cómodo para ir a la oficina", "Lo llevo al trabajo desde hace dos semanas. La caja no se engancha con el puño de la camisa."),
+            ("Cierre algo duro al principio", "Al principio costaba abrirlo. Al cabo de unos días pude abrocharlo sin problemas."),
+            ("Demasiado justo para mi muñeca", "Incluso en la posición más larga, la correa me apretaba. Quizá le quede bien a una muñeca más fina."),
+            ("Se lee de un vistazo", "Con luz natural veo la hora enseguida. Después de una semana no he notado que se atrase."),
+            ("Cuesta verlo con poca luz", "De día se distingue bien la hora, pero en una habitación oscura tengo que acercarme el reloj."),
+            ("El cierre no se quedaba fijo", "El cierre se abrió varias veces al ponerme el abrigo. Terminé devolviendo el reloj."),
+            ("Buena presentación para regalo", "El estuche llegó intacto. Me habría venido bien una guía más detallada para ajustar la hora."),
+            ("Cómodo todo el día", "Al final del día, la correa sigue siendo cómoda. El reloj no me gira en la muñeca."),
+            ("Medidas correctas", "Comprobé el diámetro antes de pedirlo y me ha quedado como esperaba."),
+            ("Pequeños arañazos en la caja", "Me aparecieron rayas finas al poco tiempo. Por lo demás, sigo leyendo bien la hora."),
+            ("Correa rígida la primera semana", "La talla era correcta, aunque la correa tardó unos días en asentarse bien sobre la muñeca."),
+            ("Diseño discreto", "A la luz del día tiene un acabado discreto. Me gusta llevarlo con la ropa que uso entre semana."),
+            ("Adecuado para muñeca fina", "El tamaño de la esfera encaja bien en mi muñeca. Me habría gustado un poco más de margen en la correa."),
+            ("Buen acabado", "Los bordes de la caja están pulidos y la correa se ajusta bien. Después de varias semanas sigue firme."),
+            ("Color fiel con luz natural", "La correa parecía más oscura al abrir la caja. Junto a la ventana coincide con la descripción."),
+            ("Guía mejorable", "Tardé un poco en ajustar la hora la primera vez porque uno de los pasos solo aparecía en una imagen pequeña."),
+        ),
+        keywords=(
+            "reloj mujer", "reloj pulsera mujer", "reloj analógico mujer", "reloj cuarzo mujer", "reloj pequeño mujer",
+            "reloj deportivo mujer", "reloj rectangular mujer", "reloj mujer correa silicona", "reloj mujer verde salvia",
+            "reloj mujer caja 33 mm", "reloj mujer correa piel marrón", "reloj pequeño mujer 28 mm",
+            "reloj mujer malla milanesa plateada", "reloj mujer malla milanesa acero", "reloj deportivo digital mujer",
+            "reloj digital mujer 10 atm", "reloj ligero mujer correa textil", "reloj mujer azul marino correa nailon",
+            "reloj ovalado mujer oro rosa", "reloj para regalar a mujer", "reloj ovalado pequeño mujer",
+            "reloj automático mujer acero inoxidable", "reloj automático bicolor mujer", "reloj mecánico mujer cuerda manual",
+            "reloj mujer para oficina", "reloj mujer veylune arc", "reloj mujer orvellen studio", "reloj mujer muñeca fina",
+        ),
+        reviewer_prefix="NotasReloj",
+    ),
+    "CN": LocalCopy(
+        product_labels=(
+            ("矩形女士石英手表", "鼠尾草绿"),
+            ("小表盘皮带女士手表", "栗棕色"),
+            ("米兰尼斯钢带指针式女士手表", "银色"),
+            ("女士数字运动手表", "炭灰色"),
+            ("圆形尼龙表带女士石英手表", "藏蓝色"),
+            ("椭圆形女士手链表", "玫瑰金色"),
+            ("不锈钢表带女士自动机械表", "银金双色"),
+            ("手动上链女士机械表", "石板灰"),
+        ),
+        materials={"steel": "不锈钢", "resin": "树脂", "silicone": "硅胶", "leather": "皮革",
+                   "mesh": "不锈钢编织网带", "nylon": "尼龙"},
+        movements={"quartz": "石英", "digital": "数字", "automatic": "自动机械", "mechanical": "手动上链机械"},
+        bullets=(
+            "{movement}机芯",
+            "{case}表壳，直径 {diameter} 毫米，厚度 {thickness} 毫米",
+            "{strap}表带，宽 {width} 毫米，{color}",
+            "产品规格标注防水等级为 {resistance} ATM",
+            "包装内含手表、收纳盒和快速使用指南",
+        ),
+        description=("{brand} {model} 女士腕表采用{case}表壳和{strap}表带，配色为{color}。"
+                     "随附收纳盒及快速使用指南。购买前可对照表壳和表带尺寸。"),
+        reviews=(
+            ("通勤戴着挺方便", "上班戴了两周，穿衬衫时表壳不会卡住袖口。"),
+            ("表扣需要适应", "前几次扣的时候有点紧，用了几天就能顺利扣上了。"),
+            ("我的手腕戴着偏紧", "调到最宽还是有点勒。手腕细一些的人可能更合适。"),
+            ("白天看时间很清楚", "白天抬手就能看清时间，戴了一周也没发现走时偏差。"),
+            ("光线暗了不太好看清", "白天看着很清楚，室内光线暗的时候得凑近一点。"),
+            ("表扣容易自己弹开", "穿外套的时候松开了好几次，最后办理了退货。"),
+            ("收纳盒没压坏", "是买来送人的，盒子完好。要是说明书把怎么调时间写详细些就更好。"),
+            ("戴一天也舒服", "表带戴了一天也不硌手腕，手表没有来回滑动。"),
+            ("尺寸跟详情一致", "下单前特意看了表盘直径，收到之后大小符合预期。"),
+            ("表壳有细划痕", "用了没多久就有几条小划痕，现在看时间还是清楚的。"),
+            ("刚开始表带偏硬", "第一周弯起来不太顺，尺寸合适，但没有完全贴合手腕。"),
+            ("样式比较简洁", "白天看是很低调的质感，平时搭基础款衣服刚好。"),
+            ("表盘大小适合细手腕", "我的手腕比较细，这款表盘大小合适，表带要是再多一档就好了。"),
+            ("边缘处理得不错", "表壳边缘摸起来很顺，表带也贴合，戴了几周没松动。"),
+            ("自然光下颜色比较准", "刚拆盒时表带显得偏深，拿到窗边看和详情页写的一样。"),
+            ("说明书可以更清楚", "第一次设置花了点时间，有一步只放了小图，得自己摸索。"),
+        ),
+        keywords=(
+            "女士手表", "女款腕表", "女士指针手表", "女士石英表", "女士小表盘手表", "女士运动手表",
+            "矩形女士手表", "硅胶表带女士手表", "鼠尾草绿女士手表", "33毫米表盘女士手表",
+            "棕色皮革表带女士手表", "28毫米小表盘女表", "银色米兰尼斯女士手表", "米兰尼斯编织钢带腕表",
+            "女士数字运动手表", "女士10atm数字手表", "轻便织物表带女士手表", "藏蓝色尼龙表带女士腕表",
+            "玫瑰金椭圆女表", "送女生的手表", "女士小巧椭圆手链表", "女士不锈钢自动机械表",
+            "女士双色自动机械表", "女士手动上链机械表", "女士通勤腕表", "veylune arc 女士手表",
+            "orvellen studio 女士手表", "适合细手腕的女士手表",
+        ),
+        reviewer_prefix="腕表笔记",
+    ),
+}

@@ -4,6 +4,7 @@ LLM、Store、Checkpointer、沙箱连接参数
 """
 import os
 from langchain_deepseek import ChatDeepSeek
+from .deepseek_model import DeepSeekChatModel
 from .env_utils import get_env, get_env_int
 
 # ============ LLM 配置 ============
@@ -32,7 +33,7 @@ def get_llm(*, thinking: bool = True, timeout: float | None = None,
     if timeout is not None:
         common_kwargs["timeout"] = timeout
     if thinking:
-        return ChatDeepSeek(
+        return DeepSeekChatModel(
             **common_kwargs,
             reasoning_effort=LLM_REASONING_EFFORT,
             extra_body={"thinking": {"type": "enabled"}},
@@ -42,6 +43,30 @@ def get_llm(*, thinking: bool = True, timeout: float | None = None,
         temperature=LLM_TEMPERATURE,
         extra_body={"thinking": {"type": "disabled"}},
     )
+
+
+def get_grader_llm() -> ChatDeepSeek:
+    """获取专用于 Rubric Grader 的模型。
+
+    DeepAgents 的 ``RubricMiddleware`` 要求 Grader 返回固定的
+    ``GraderResponse`` 数据结构。框架会依据模型 ``profile`` 中的
+    ``structured_output`` 能力，自动选择两种实现之一：
+
+    - ``ProviderStrategy``：在 HTTP 请求中发送 ``response_format``；
+    - ``ToolStrategy``：把输出结构作为一个工具调用，让模型调用该工具返回。
+
+    目前 DeepSeek ``deepseek-flash`` 的 SDK profile 宣称支持前者，但接口会
+    返回 ``This response_format type is unavailable now``。它仍支持工具调用，
+    因此仅对 Grader 覆盖该能力标记，强制框架选择 ``ToolStrategy``。
+
+    主 Agent 继续使用 :func:`get_llm`，不会受到此兼容处理影响。
+    """
+    model = get_llm(thinking=False)
+    profile = getattr(model, "profile", None)
+    if isinstance(profile, dict):
+        # 复制而非原地修改 SDK 共享的 profile 字典，避免影响同进程其他模型实例。
+        model.profile = {**profile, "structured_output": False}
+    return model
 
 
 # ============ MongoDB 配置 ============

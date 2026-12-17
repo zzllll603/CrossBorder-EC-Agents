@@ -8,7 +8,7 @@
   "syscalls": [
     {
       "names": [
-        "accept", "accept4", "access", "adjtimex", "alarm",
+        "accept", "accept4", "access", "adjtimex", "alarm", "arch_prctl",
         "bind", "brk",
         "capget", "capset", "chdir", "chmod", "chown", "chown32",
         "clock_getres", "clock_gettime", "clock_nanosleep", "clone",
@@ -157,6 +157,18 @@
         "write", "writev"
       ],
       "action": "SCMP_ACT_ALLOW"
+    },
+    {
+      "names": ["ioctl"],
+      "action": "SCMP_ACT_ALLOW",
+      "args": [
+        {
+          "index": 1,
+          "value": 21585,
+          "op": "SCMP_CMP_EQ"
+        }
+      ],
+      "comment": "FIOCLEX (0x5451): CPython uses this to mark script file descriptors close-on-exec"
     },
     {
       "names": ["clone"],

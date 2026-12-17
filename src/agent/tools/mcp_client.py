@@ -1,6 +1,6 @@
 """
 MCP 工具加载模块
-使用 langchain-mcp-adapters 连接 MCP Server（SSE模式），获取所有 ERP 工具
+使用 langchain-mcp-adapters 通过 SSE 加载 MCP 工具
 
 生产级实现：
 - 连接重试（指数退避）
@@ -8,8 +8,10 @@ MCP 工具加载模块
 - 优雅降级（MCP不可用时返回空工具列表，Agent仍可对话）
 """
 import asyncio
+import os
 import time
 from typing import List
+from urllib.parse import urlparse
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -25,6 +27,22 @@ RETRY_BACKOFF_FACTOR = 2.0
 _cached_tools: List[BaseTool] | None = None
 _cache_time: float = 0
 CACHE_TTL = 300  # 5分钟缓存
+
+
+def _bypass_proxy_for_local_mcp() -> None:
+    """Prevent a system HTTP proxy from intercepting the local SSE endpoint.
+
+    ``mcp`` creates its own HTTP client, so the reliable portable mechanism is
+    to ensure loopback names are present in the standard NO_PROXY variables
+    before the client is constructed.
+    """
+    host = (urlparse(MCP_SSE_URL).hostname or "").lower()
+    if host not in {"localhost", "127.0.0.1", "::1"}:
+        return
+    required = {"localhost", "127.0.0.1", "::1"}
+    for name in ("NO_PROXY", "no_proxy"):
+        current = {item.strip() for item in os.getenv(name, "").split(",") if item.strip()}
+        os.environ[name] = ",".join(sorted(current | required))
 
 
 async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
@@ -45,20 +63,21 @@ async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
             return _cached_tools
 
     mcp_logger.info(f"Connecting to MCP Server: {MCP_SSE_URL}")
+    _bypass_proxy_for_local_mcp()
 
     last_error = None
     for attempt in range(MAX_RETRIES):
         try:
             client = MultiServerMCPClient(
                 {
-                    "erp": {
+                    "operations": {
                         "url": MCP_SSE_URL,
                         "transport": "sse",
                     }
                 }
             )
 
-            tools = await client.get_tools()
+            tools = await asyncio.wait_for(client.get_tools(), timeout=5)
 
             if tools:
                 _cached_tools = tools
@@ -76,14 +95,15 @@ async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
             delay = RETRY_BASE_DELAY * (RETRY_BACKOFF_FACTOR ** attempt)
             mcp_logger.warning(
                 f"MCP connection attempt {attempt + 1}/{MAX_RETRIES} failed: {e}. "
-                f"Retrying in {delay:.1f}s..."
+                f"Retrying in {delay:.1f}s...",
+                exc_info=True,
             )
             if attempt < MAX_RETRIES - 1:
                 await asyncio.sleep(delay)
 
     mcp_logger.error(
         f"All {MAX_RETRIES} MCP connection attempts failed. Last error: {last_error}. "
-        f"Agent will operate without ERP tools."
+        f"Agent may use local tools."
     )
     return []
 

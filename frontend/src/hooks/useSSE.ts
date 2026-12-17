@@ -11,18 +11,7 @@ interface UseSSEOptions {
 }
 
 export function useSSE({ onEvent, onError, onComplete }: UseSSEOptions) {
-  const parserRef = useRef(new SSEParser());
   const abortRef = useRef<AbortController | null>(null);
-
-  const handleChunk = useCallback(
-    (chunk: string) => {
-      const events = parserRef.current.parse(chunk);
-      for (const event of events) {
-        onEvent(event);
-      }
-    },
-    [onEvent]
-  );
 
   const start = useCallback(
     async (fetchFn: (onChunk: (c: string) => void, signal: AbortSignal) => Promise<void>) => {
@@ -30,19 +19,22 @@ export function useSSE({ onEvent, onError, onComplete }: UseSSEOptions) {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      parserRef.current.reset();
+      const parser = new SSEParser();
+      const isCurrent = () => abortRef.current === controller && !controller.signal.aborted;
 
       try {
-        await fetchFn(handleChunk, controller.signal);
-        onComplete?.();
+        await fetchFn((chunk) => {
+          if (!isCurrent()) return;
+          for (const event of parser.parse(chunk)) onEvent(event);
+        }, controller.signal);
+        if (isCurrent()) onComplete?.();
       } catch (err: unknown) {
-        if (err instanceof Error && err.name === "AbortError") {
-          return; // 用户主动取消
-        }
-        onError?.(err instanceof Error ? err : new Error(String(err)));
+        if (isCurrent()) onError?.(err instanceof Error ? err : new Error(String(err)));
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
       }
     },
-    [handleChunk, onError, onComplete]
+    [onEvent, onError, onComplete]
   );
 
   const abort = useCallback(() => {

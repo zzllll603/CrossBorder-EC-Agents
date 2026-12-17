@@ -1,9 +1,11 @@
 """Execution evidence can upgrade routing; writes must not be replayed by grading."""
 import json
+from dataclasses import replace
 from deepagents import RubricMiddleware
 from langchain.agents.middleware import AgentMiddleware, hook_config
 from ..harness import HarnessPhaseState
-from ..review_policy import ReviewRoute, compose_rubric, reset_grading
+from ..review_policy import ReviewRoute, compose_rubric, record_review_decision, reset_grading
+from ..observability import event
 
 
 def execution_signals(state):
@@ -15,7 +17,10 @@ def execution_signals(state):
         for call in getattr(m, "tool_calls", []) or []:
             name = call.get("name", "").lower()
             calls.append(name)
-            if any(word in name for word in ("create", "update", "delete", "remove", "inbound", "outbound", "stock_in", "stock_out", "adjust", "execute", "install")):
+            if name in {"review_listing", "run_operations_task", "retry_operations_task"} or any(word in name for word in (
+                "create", "update", "delete", "remove", "inbound", "outbound",
+                "stock_in", "stock_out", "adjust", "execute", "install",
+            )):
                 writes = True
                 signals.add("write_or_execution_attempt")
             if name == "task":
@@ -59,6 +64,8 @@ class ReviewExecutionGate(AgentMiddleware):
             updates.update(rubric=rubric, _harness_rubric_source="auto", **reset_grading(rubric))
         updates["review_decision"] = {**state.get("review_decision", {}), "decision": "review",
                                       "source": "execution", "signals": signals}
+        if updates["review_decision"] != state.get("review_decision"):
+            record_review_decision(updates["review_decision"])
         return updates
 
 
@@ -68,14 +75,39 @@ class SafeRubricMiddleware(RubricMiddleware):
         super().__init__(**kwargs)
         self._write_reviewer = RubricMiddleware(**{**kwargs, "max_iterations": 1})
 
+    @staticmethod
+    def _trace_evaluations(runtime):
+        writer = getattr(runtime, "stream_writer", None)
+        if writer is None:
+            return runtime
+
+        def write(payload):
+            # Record while the grader hook still owns the LangGraph run.
+            event_type = payload.get("type")
+            iteration = payload.get("iteration", 0)
+            if event_type == "rubric_evaluation_start":
+                event("grader.start", event_input={"iteration": iteration},
+                      event_output={"status": "started"}, iteration=iteration)
+            elif event_type == "rubric_evaluation_end":
+                result = payload.get("result")
+                satisfied = result == "satisfied"
+                event("grader.end", event_input={"iteration": iteration},
+                      event_output={"result": result, "satisfied": satisfied},
+                      iteration=iteration, satisfied=satisfied)
+            writer(payload)
+
+        return replace(runtime, stream_writer=write)
+
     @hook_config(can_jump_to=["model"])
     def after_agent(self, state, runtime):
+        runtime = self._trace_evaluations(runtime)
         if state.get("_review_write_attempted"):
             return self._write_reviewer.after_agent(state, runtime)
         return super().after_agent(state, runtime)
 
     @hook_config(can_jump_to=["model"])
     async def aafter_agent(self, state, runtime):
+        runtime = self._trace_evaluations(runtime)
         if state.get("_review_write_attempted"):
             return await self._write_reviewer.aafter_agent(state, runtime)
         return await super().aafter_agent(state, runtime)

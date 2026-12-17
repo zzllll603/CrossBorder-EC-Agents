@@ -150,7 +150,7 @@ def _parse_interrupt_on(config: dict) -> dict | None:
     return parsed
 
 
-def load_subagent_configs() -> list[dict]:
+def load_subagent_configs(config_dir: Path = CONFIGS_DIR) -> list[dict]:
     """读取 configs/*.yaml，校验必填字段
     
     扫描配置目录下的所有 YAML 文件，加载并校验配置
@@ -161,7 +161,7 @@ def load_subagent_configs() -> list[dict]:
     configs = []  # 存储通过校验的配置
     
     # 遍历 configs 目录下所有 .yaml 文件（按文件名排序）
-    for yaml_file in sorted(CONFIGS_DIR.glob("*.yaml")):
+    for yaml_file in sorted(config_dir.glob("*.yaml")):
         try:
             # 打开并读取 YAML 文件
             with open(yaml_file, 'r', encoding='utf-8') as f:

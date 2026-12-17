@@ -5,13 +5,19 @@ import Sidebar from "@/components/sidebar/Sidebar";
 import ChatArea from "@/components/chat/ChatArea";
 import { useChat } from "@/hooks/useChat";
 import { useHistory } from "@/hooks/useHistory";
-import { getMessages } from "@/lib/api";
-import { ChatMessage } from "@/lib/types";
+import { getChatState, getMessages } from "@/lib/api";
+import { ChatMessage, ListingDecision } from "@/lib/types";
+import AccountGate from "@/components/ecommerce/AccountGate";
 
 export default function Home() {
+  return <AccountGate>{(login, signOut) => <Workspace login={login} signOut={signOut} />}</AccountGate>;
+}
+
+function Workspace({ login, signOut }: { login: string; signOut: () => Promise<void> }) {
   const chat = useChat();
   const history = useHistory();
   const wasStreaming = useRef(false);
+  const threadSelection = useRef(0);
 
   // 聊天结束后自动刷新历史列表
   useEffect(() => {
@@ -25,8 +31,13 @@ export default function Home() {
 
   const handleSelectThread = useCallback(
     async (threadId: string) => {
+      const selection = ++threadSelection.current;
       try {
-        const data = await getMessages(threadId);
+        const [data, state] = await Promise.all([
+          getMessages(threadId),
+          getChatState(threadId).catch(() => null),
+        ]);
+        if (selection !== threadSelection.current) return;
         const msgs: ChatMessage[] = (data.messages || data || []).map(
           (m: Record<string, unknown>, idx: number) => ({
             id: (m.id as string) || `msg-${idx}`,
@@ -34,10 +45,11 @@ export default function Home() {
             content: (m.content as string) || "",
             source: m.source as string | undefined,
             toolCalls: m.toolCalls as ChatMessage["toolCalls"],
-            timestamp: (m.timestamp as number) || Date.now(),
+            taskProgress: m.taskProgress as ChatMessage["taskProgress"],
+            timestamp: (typeof m.timestamp === "string" ? Date.parse(m.timestamp) : m.timestamp as number) || Date.now(),
           })
         );
-        chat.loadThread(threadId, msgs);
+        chat.loadThread(threadId, msgs, state?.interrupt_data);
       } catch {
         // 加载失败静默处理
       }
@@ -45,14 +57,19 @@ export default function Home() {
     [chat]
   );
 
+  const handleNewChat = useCallback(() => {
+    threadSelection.current++;
+    chat.newChat();
+  }, [chat]);
+
   const handleDeleteThread = useCallback(
     (threadId: string) => {
       history.remove(threadId);
       if (threadId === chat.threadId) {
-        chat.newChat();
+        handleNewChat();
       }
     },
-    [history, chat]
+    [history, chat.threadId, handleNewChat]
   );
 
   const handleSupplement = useCallback(
@@ -70,25 +87,28 @@ export default function Home() {
     chat.resumeWith({ decisions: [{ type: "reject" }] });
   }, [chat]);
 
+  const handleListingReview = (decision: ListingDecision, feedback: string) => {
+    chat.resumeWith({ draft_id: chat.interruptData?.draft_id, decision, feedback });
+  };
+
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-dvh shrink-0 overflow-clip">
       <Sidebar
         conversations={history.conversations}
         activeThreadId={chat.threadId}
         searchQuery={history.searchQuery}
         onSearchChange={history.setSearchQuery}
-        onNewChat={chat.newChat}
+        onNewChat={handleNewChat}
         onSelectThread={handleSelectThread}
         onDeleteThread={handleDeleteThread}
       />
       <ChatArea
+        key={chat.threadId}
         messages={chat.messages}
         streaming={chat.streaming}
         thinking={chat.thinking}
         interrupted={chat.interrupted}
         interruptData={chat.interruptData}
-        todoItems={chat.todoItems}
-        todoVisible={chat.todoVisible}
         pendingQueue={chat.pendingQueue}
         phase={chat.phase}
         phaseLabel={chat.phaseLabel}
@@ -96,6 +116,10 @@ export default function Home() {
         onSupplement={handleSupplement}
         onApprove={handleApprove}
         onReject={handleReject}
+        onListingReview={handleListingReview}
+        error={chat.error}
+        login={login}
+        signOut={signOut}
       />
     </div>
   );

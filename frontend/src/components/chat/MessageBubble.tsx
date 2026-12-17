@@ -1,23 +1,48 @@
 "use client";
 
-import ReactMarkdown from "react-markdown";
 import { Bot, User } from "lucide-react";
-import { ChatMessage } from "@/lib/types";
-import ToolCallDisplay from "./ToolCallDisplay";
-import StreamingText from "./StreamingText";
+import { ChatMessage, TaskProgressEntry } from "@/lib/types";
+import ToolCallDisplay, { delegationLabel, hasInvalidListingRevision, listingDelegationAction } from "./ToolCallDisplay";
+import TaskProgressPanel from "./TaskProgressPanel";
+import AssistantMarkdown from "./AssistantMarkdown";
 
 interface Props {
   message: ChatMessage;
+  taskProgress?: TaskProgressEntry[];
   isStreaming?: boolean;
   showToolCalls?: boolean;
 }
 
 export default function MessageBubble({
   message,
+  taskProgress,
   isStreaming,
   showToolCalls = true,
 }: Props) {
   const isUser = message.role === "user";
+  const calls = message.toolCalls ?? [];
+  const delegations = calls.filter((call) => call.name === "task");
+  const delegatedCalls = new Map(delegations.map((call) => [`delegation:${call.id}`, call]));
+  const storedProgress = taskProgress ?? message.taskProgress;
+  // Existing conversations recorded delegation as tool calls before progress was stored.
+  const entries = (storedProgress?.length ? storedProgress : delegations.map<TaskProgressEntry>((call) => ({
+    id: `delegation:${call.id}`, kind: "delegation", label: delegationLabel(call.args),
+    status: call.status === "done" ? "completed" : call.status === "error" ? "failed" : "interrupted",
+    updatedAt: "", history: [],
+  }))).map((entry) => {
+    const call = delegatedCalls.get(entry.id);
+    if (!call) return entry;
+    const action = entry.listingAction ?? listingDelegationAction(call.args);
+    if (!action) return entry;
+    const invalid = (entry.status === "completed" || !(storedProgress?.length))
+      && hasInvalidListingRevision(call, action);
+    return {
+      ...entry, listingAction: action, label: delegationLabel(call.args, action),
+      ...(invalid ? { status: "failed" as const, detail: "重修请求被拒绝（INVALID_REVISION）" } : {}),
+    };
+  });
+  const listingActions = new Map(entries.flatMap((entry) => entry.listingAction
+    ? [[entry.id, entry.listingAction] as const] : []));
 
   return (
     <div
@@ -30,17 +55,19 @@ export default function MessageBubble({
       )}
 
       <div
-        className={`max-w-[75%] rounded-2xl px-4 py-3 ${
+        className={`${entries.length && !isUser ? "w-full max-w-[min(90%,58rem)]" : "max-w-[75%]"} min-w-0 rounded-2xl px-4 py-3 ${
           isUser
             ? "bg-[#2563EB] text-white rounded-br-md"
             : "bg-white border border-gray-200 text-gray-800 rounded-bl-md shadow-sm"
         }`}
       >
+        {!isUser && <TaskProgressPanel entries={entries} toolCalls={calls} />}
+
         {/* 工具调用展示 */}
-        {!isUser && showToolCalls && message.toolCalls && message.toolCalls.length > 0 && (
+        {!isUser && showToolCalls && calls.length > 0 && (
           <div className="mb-2">
-            {message.toolCalls.map((tc) => (
-              <ToolCallDisplay key={tc.id} toolCall={tc} />
+            {calls.map((tc) => (
+              <ToolCallDisplay key={tc.id} toolCall={tc} listingAction={listingActions.get(`delegation:${tc.id}`)} />
             ))}
           </div>
         )}
@@ -48,16 +75,8 @@ export default function MessageBubble({
         {/* 消息内容 */}
         {isUser ? (
           <p className="text-sm whitespace-pre-wrap">{message.content}</p>
-        ) : isStreaming && !message.content ? (
-          <StreamingText text="" />
-        ) : isStreaming ? (
-          <div className="text-sm markdown-body">
-            <StreamingText text={message.content} />
-          </div>
         ) : (
-          <div className="text-sm markdown-body">
-            <ReactMarkdown>{message.content}</ReactMarkdown>
-          </div>
+          <AssistantMarkdown content={message.content} streaming={isStreaming} />
         )}
 
         {/* 来源标识 */}

@@ -32,8 +32,7 @@ class ProcurementContext(BaseModel):
 class ChatRequest(BaseModel):
     """聊天请求模型"""
     message: str = Field(..., description="用户消息内容")
-    thread_id: str = Field(default=None, description="会话线程ID，为空则创建新会话")
-    user_id: str = Field(default="default_user", description="用户ID")
+    thread_id: str | None = Field(default=None, max_length=128, description="会话线程ID，为空则创建新会话")
     username: str = Field(default="用户", description="用户名")
 
 

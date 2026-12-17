@@ -13,24 +13,26 @@ export interface SSEToolStartEvent {
 
 export interface SSEToolArgsEvent {
   type: "tool_args";
+  id?: string;
   args: string;
 }
 
 export interface SSEToolResultEvent {
   type: "tool_result";
+  id?: string;
   name: string;
   content: string;
+  status?: "done" | "error";
 }
 
 export interface SSEToolEndEvent {
   type: "tool_end";
   id: string;
+  status?: "done" | "error";
 }
 
-export interface SSEInterruptEvent {
+export interface SSEInterruptEvent extends InterruptData {
   type: "interrupt";
-  interrupt_type: "hitl_approval" | "order_info_supplement";
-  data: InterruptData;
 }
 
 export interface SSEDoneEvent {
@@ -61,7 +63,51 @@ export interface SSEPhaseEvent {
   label: string;
 }
 
+export type TaskProgressStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled"
+  | "blocked" | "awaiting_review" | "revision_requested" | "rejected" | "approved" | "interrupted";
+
+export interface TaskProgressUpdate {
+  status: TaskProgressStatus;
+  at: string;
+  detail?: string;
+  attempt?: number;
+  elapsedMs?: number;
+}
+
+export interface TaskProgressEntry {
+  id: string;
+  kind: "phase" | "plan" | "delegation" | "task" | "step" | "listing";
+  label: string;
+  status: TaskProgressStatus;
+  updatedAt: string;
+  detail?: string;
+  taskId?: string;
+  step?: string;
+  subagentType?: string;
+  listingAction?: "initial" | "revision";
+  attempt?: number;
+  elapsedMs?: number;
+  history: TaskProgressUpdate[];
+}
+
+export interface SSEAssistantStartEvent {
+  type: "assistant_start";
+  messageId: string;
+  content: string;
+  toolCalls: ToolCallInfo[];
+  taskProgress: TaskProgressEntry[];
+  timestamp: string;
+}
+
+export interface SSETaskProgressEvent {
+  type: "task_progress";
+  messageId: string;
+  entry: TaskProgressEntry;
+}
+
 export type SSEEvent =
+  | SSEAssistantStartEvent
+  | SSETaskProgressEvent
   | SSETokenEvent
   | SSEToolStartEvent
   | SSEToolArgsEvent
@@ -71,11 +117,21 @@ export type SSEEvent =
   | SSEDoneEvent
   | SSEThinkingEvent
   | SSETodoUpdateEvent
-  | SSEPhaseEvent;
+  | SSEPhaseEvent
+  | { type: "error"; message: string };
+
+export type ListingContent = { title?: string; bullets?: string[]; description?: string };
+export type ListingDecision = "approve" | "revise" | "reject";
 
 // ===== 中断数据 =====
 export interface InterruptData {
   interrupt_type: string;
+  draft_id?: string;
+  sku?: string;
+  marketplace?: string;
+  content?: ListingContent;
+  validation?: { passed: boolean; issues: string[]; attempts: number };
+  allowed_decisions?: ListingDecision[];
   // order_info_supplement
   extracted_data?: Record<string, unknown>;
   missing_fields?: string[];
@@ -101,19 +157,8 @@ export interface ChatMessage {
   content: string;
   source?: string;
   toolCalls?: ToolCallInfo[];
+  taskProgress?: TaskProgressEntry[];
   timestamp: number;
-}
-
-// ===== TODO 任务列表 =====
-export interface TodoItem {
-  id: string;
-  content: string;
-  status: "pending" | "in_progress" | "complete" | "cancelled";
-}
-
-export interface TodoState {
-  items: TodoItem[];
-  visible: boolean;
 }
 
 // ===== 会话历史 =====
@@ -128,7 +173,6 @@ export interface Conversation {
 export interface ChatRequest {
   message: string;
   thread_id: string;
-  user_id: string;
   username: string;
 }
 

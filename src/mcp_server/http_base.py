@@ -5,6 +5,7 @@ httpx AsyncClient 单例（连接池、超时），封装 GET/POST/PUT/PATCH/DEL
 import httpx
 import json
 from typing import Any, Optional
+from urllib.parse import urlparse
 from .server_config import ERP_BASE_URL, HTTP_TIMEOUT, HTTP_MAX_CONNECTIONS
 
 
@@ -29,6 +30,9 @@ class ERPHttpClient:
             self._client = httpx.AsyncClient(
                 base_url=ERP_BASE_URL,
                 timeout=httpx.Timeout(HTTP_TIMEOUT),
+                # A configured corporate proxy must not intercept a local ERP
+                # service; remote ERP deployments retain the environment proxy.
+                trust_env=(urlparse(ERP_BASE_URL).hostname not in {"localhost", "127.0.0.1", "::1"}),
                 limits=httpx.Limits(
                     max_connections=HTTP_MAX_CONNECTIONS,
                     max_keepalive_connections=10,

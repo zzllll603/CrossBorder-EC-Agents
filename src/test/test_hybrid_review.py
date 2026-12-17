@@ -1,7 +1,7 @@
 """Real graph regression suite for routing, escalation, grading and HITL."""
 import asyncio
 import unittest
-from unittest.mock import Mock, AsyncMock
+from unittest.mock import Mock, AsyncMock, patch
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import HumanInTheLoopMiddleware
@@ -44,6 +44,64 @@ class HybridReviewTests(unittest.TestCase):
 
     def state(self, text):
         return {"messages": [HumanMessage(content=text)]}
+
+    def test_stream_telemetry_uses_producer_spans(self):
+        from src.agent import observability
+        try:
+            from langfuse import Langfuse
+            from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        except ImportError:
+            self.skipTest("optional Langfuse SDK not installed")
+
+        exporter = InMemorySpanExporter()
+        public_key = "pk-lf-review-span-test"
+        client = Langfuse(public_key=public_key, secret_key="sk-lf-local-test",
+                          span_exporter=exporter)
+        @tool
+        def lookup() -> str:
+            """Look up test records."""
+            return '{"success": false, "error": "offline"}'
+
+        model = ToolModel(responses=[
+            AIMessage(content="", tool_calls=[{"name": "lookup", "args": {}, "id": "a"}]),
+            AIMessage(content="test answer"),
+        ])
+        graph = create_agent(model=model, tools=[lookup], middleware=[
+            HarnessPhaseMiddleware(), reviewer(), ReviewExecutionGate(self.config),
+        ])
+
+        @observability.traced_stream
+        async def stream(user_id, thread_id, message):
+            observability.event("request.lock_wait")
+            config = observability.traced_config({})
+            async for _ in graph.astream(self.state(message), config, stream_mode=["values", "custom"]):
+                await asyncio.sleep(0)
+            yield 'event: done\ndata: {}\n\n'
+
+        async def run():
+            return [chunk async for chunk in stream("test-user", "test-thread", "你好")]
+
+        with patch.object(observability, "client", return_value=client), patch.dict("os.environ", {
+            "LANGFUSE_PUBLIC_KEY": public_key, "ERP_TRACE_HASH_KEY": "local-test",
+            "ERP_LANGFUSE_CAPTURE_CONTENT": "true",
+        }):
+            asyncio.run(run())
+        client.flush()
+        spans = exporter.get_finished_spans()
+        by_id = {span.context.span_id: span for span in spans}
+        root, = [span for span in spans if span.name == "erp.request"]
+        for name, expected_parents in {
+            "request.lock_wait": ["erp.request"],
+            "review.decision": ["HarnessPhaseMiddleware.before_agent", "ReviewExecutionGate.after_agent"],
+            "grader.start": ["SafeRubricMiddleware.after_agent"],
+            "grader.end": ["SafeRubricMiddleware.after_agent"],
+        }.items():
+            with self.subTest(name=name):
+                children = [span for span in spans if span.name == name]
+                self.assertCountEqual([by_id[span.parent.span_id].name for span in children], expected_parents)
+                for child in children:
+                    self.assertEqual(child.context.trace_id, root.context.trace_id)
+                    self.assertFalse(child.attributes.get("langfuse.internal.as_root"))
 
     def test_clear_rules_and_mixed_definition(self):
         p = ReviewPolicy(self.config)

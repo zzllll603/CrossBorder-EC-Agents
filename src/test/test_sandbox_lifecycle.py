@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import base64
+import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
+from unittest.mock import Mock, patch
 
 from deepagents.backends import CompositeBackend
 from deepagents.backends.sandbox import (
@@ -23,6 +27,9 @@ from src.agent.backends.sandbox_holder import (
     set_sandbox,
 )
 from src.agent.backends.sandbox_proxy import SandboxBackendProxy
+from src.agent.backends.sandbox_cleanup import INSTANCE_LABEL, PID_LABEL, SCOPE, SCOPE_LABEL
+from src.agent.backends.sandbox_manager import SandboxManager
+from src.agent.backends.sandbox_setup import SandboxConfig, create_secure_sandbox
 from src.agent.config import skills_store_namespace
 from src.agent.middlewares.sandbox_health import SandboxHealthMiddleware
 from src.agent.middlewares.skills_sync import SkillsSyncMiddleware
@@ -127,6 +134,110 @@ class FakeStore:
     def search(self, namespace: tuple[str, ...]):
         self.namespaces.append(namespace)
         return list(self.items)
+
+
+class SandboxManagerTests(unittest.TestCase):
+    @patch("src.agent.backends.sandbox_manager.create_secure_sandbox")
+    def test_concurrent_claims_for_one_user_share_one_container(self, create):
+        started, finish = Event(), Event()
+        sandbox = Mock()
+        sandbox.execute.return_value = ExecuteResponse(output="", exit_code=0)
+
+        def create_sandbox(_config):
+            started.set()
+            if not finish.wait(2):
+                raise AssertionError("Sandbox creation was not released")
+            return sandbox
+
+        create.side_effect = create_sandbox
+        manager = SandboxManager(warm_pool_size=0)
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(manager.get_sandbox, "alice")
+            self.assertTrue(started.wait(2))
+            second = pool.submit(manager.get_sandbox, "alice")
+            finish.set()
+            self.assertIs(first.result(timeout=2), sandbox)
+            self.assertIs(second.result(timeout=2), sandbox)
+        create.assert_called_once()
+
+    @patch("src.agent.backends.sandbox_manager.create_secure_sandbox")
+    def test_reclaims_bad_warm_members_and_preserves_active_user_during_idle_cleanup(self, create):
+        unhealthy, warm, replacement = Mock(), Mock(), Mock()
+        unhealthy.ping.return_value = False
+        for sandbox in (unhealthy, warm, replacement):
+            sandbox.execute.return_value = ExecuteResponse(output="", exit_code=0)
+        create.side_effect = [unhealthy, warm, replacement]
+        manager = SandboxManager(warm_pool_size=1, idle_timeout_minutes=0)
+        manager.ensure_warm_pool()
+        manager.cleanup_idle_sandboxes()
+        unhealthy.destroy_container.assert_called_once()
+        manager.ensure_warm_pool()
+        self.assertIs(manager.get_sandbox("alice"), warm)
+        self.assertTrue(manager.acquire_lease("alice"))
+        self.assertIs(manager.rebuild("alice"), replacement)
+        warm.destroy_container.assert_called_once()
+        manager.cleanup_idle_sandboxes()
+        replacement.destroy_container.assert_not_called()
+        manager.release_lease("alice")
+        manager.cleanup_idle_sandboxes()
+        replacement.destroy_container.assert_called_once()
+
+    @patch("src.agent.backends.sandbox_setup.CustomOpenSandbox", side_effect=RuntimeError("attach failed"))
+    @patch("src.agent.backends.sandbox_setup.docker.from_env")
+    def test_failed_start_and_failed_attachment_roll_back_created_container(self, docker_client, attach):
+        container = docker_client.return_value.containers.create.return_value
+        config = SandboxConfig(name="test-sandbox", runtimes=[])
+        container.start.side_effect = RuntimeError("start failed")
+        with self.assertRaisesRegex(RuntimeError, "start failed"):
+            create_secure_sandbox(config)
+        container.remove.assert_called_once_with(force=True)
+        attach.assert_not_called()
+        self.assertTrue(docker_client.return_value.containers.create.call_args.kwargs["auto_remove"])
+
+        container.reset_mock(side_effect=True)
+        with self.assertRaisesRegex(RuntimeError, "attach failed"):
+            create_secure_sandbox(config)
+        container.remove.assert_called_once_with(force=True)
+        self.assertEqual(docker_client.return_value.close.call_count, 2)
+
+    @patch("src.agent.backends.sandbox_manager.owner_is_alive")
+    @patch("src.agent.backends.sandbox_manager.docker.from_env")
+    @patch("src.agent.backends.sandbox_manager.create_secure_sandbox")
+    def test_reaps_only_orphans_and_the_current_instance_at_shutdown(self, create, docker_client, owner_alive):
+        manager = SandboxManager(warm_pool_size=1)
+        warm = create.return_value
+        warm.container_id = "warm"
+        warm.execute.return_value = ExecuteResponse(output="", exit_code=0)
+        manager.ensure_warm_pool()
+        labels = create.call_args.args[0].labels
+
+        def container(container_id, instance, pid, scope=SCOPE):
+            result = Mock(id=container_id)
+            result.labels = {SCOPE_LABEL: scope, PID_LABEL: str(pid), INSTANCE_LABEL: instance}
+            return result
+
+        current = container("warm", labels[INSTANCE_LABEL], os.getpid())
+        orphan = container("orphan", "dead-owner", 8001)
+        live = container("live", "live-owner", 8002)
+        unrelated = container("unrelated", "dead-owner", 8001, scope="other-project")
+        failed_creation = container("partial", labels[INSTANCE_LABEL], os.getpid())
+        docker_client.return_value.containers.list.return_value = [
+            current, orphan, live, unrelated, failed_creation,
+        ]
+        owner_alive.side_effect = lambda pid: pid == 8002
+        manager.maintain()
+        orphan.remove.assert_called_once_with(force=True)
+        failed_creation.remove.assert_called_once_with(force=True)
+        for kept in (current, live, unrelated):
+            kept.remove.assert_not_called()
+
+        docker_client.return_value.containers.list.return_value = [live, unrelated]
+        manager.shutdown()
+        warm.destroy_container.assert_called_once()
+        live.remove.assert_not_called()
+        unrelated.remove.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "shutting down"):
+            manager.get_sandbox("alice")
 
 
 class SandboxProxyTests(unittest.TestCase):
