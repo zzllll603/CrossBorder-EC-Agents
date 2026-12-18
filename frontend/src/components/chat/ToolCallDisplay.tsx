@@ -15,6 +15,7 @@ interface Props {
 const subagentNames: Record<string, string> = {
   competitor: "竞品分析",
   keyword: "关键词调研",
+  "business": "经营分析", "advertising": "广告优化", "inventory": "库存分析", "profit": "利润分析",
   "review-analyst": "评论分析",
 };
 

@@ -100,6 +100,15 @@ class Metadata:
             doc = cur.fetchone()
             if not doc or doc["deleted_at"]:
                 raise RagConflict("资料不存在或已归档")
+            if "license" in scope and expected is None:
+                license = scope["license"]
+                cur.execute(
+                    "INSERT INTO rag_document_license(doc_id,tenant_id,store_code,source_ref,permission_scope,"
+                    "valid_from,expires_at,granted_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON DUPLICATE KEY UPDATE doc_id=doc_id",
+                    (doc_id,license["tenant_id"],license["store_code"],license["source_ref"],
+                     license["permission_scope"],license["valid_from"],license["expires_at"],license["granted_by"]),
+                )
             version = doc["latest_version"]
             cur.execute("SELECT * FROM rag_versions WHERE doc_id=%s AND version=%s", (doc_id, version))
             last = cur.fetchone()
@@ -182,7 +191,9 @@ class Metadata:
         with self.transaction() as cur:
             cur.execute(
                 "SELECT d.*,v.* FROM rag_versions v JOIN rag_documents d ON d.id=v.doc_id "
-                "AND d.latest_version=v.version WHERE d.deleted_at IS NULL AND "
+                "AND d.latest_version=v.version LEFT JOIN rag_document_license l ON l.doc_id=d.id "
+                "WHERE d.deleted_at IS NULL AND (l.doc_id IS NULL OR "
+                "(UTC_DATE()>=l.valid_from AND UTC_DATE()<l.expires_at)) AND "
                 "(v.status='UPLOADED' OR (v.lease_until<UTC_TIMESTAMP(6) AND "
                 "v.status IN ('PROCESSING','CHUNKING','EMBEDDING','INDEXING'))) "
                 "ORDER BY v.uploaded_at LIMIT 1 FOR UPDATE SKIP LOCKED"
@@ -209,7 +220,9 @@ class Metadata:
         with self.transaction() as cur:
             cur.execute(
                 "UPDATE rag_versions SET status=%s,lease_until=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL %s SECOND) "
-                "WHERE doc_id=%s AND version=%s AND index_id=%s AND lease_until>UTC_TIMESTAMP(6)",
+                "WHERE doc_id=%s AND version=%s AND index_id=%s AND lease_until>UTC_TIMESTAMP(6) "
+                "AND NOT EXISTS (SELECT 1 FROM rag_document_license l WHERE l.doc_id=rag_versions.doc_id "
+                "AND (UTC_DATE()<l.valid_from OR UTC_DATE()>=l.expires_at))",
                 (status, LEASE_SECONDS, task["doc_id"], task["version"], task["index_id"]),
             )
             if not cur.rowcount:
@@ -270,7 +283,9 @@ class Metadata:
         placeholders = ",".join(["%s"] * len(types))
         with self.transaction() as cur:
             cur.execute(
-                "SELECT active_index FROM rag_documents WHERE tenant=%s AND marketplace=%s AND locale=%s "
+                "SELECT active_index FROM rag_documents d LEFT JOIN rag_document_license l ON l.doc_id=d.id "
+                "WHERE tenant=%s AND marketplace=%s AND locale=%s AND (l.doc_id IS NULL OR "
+                "(UTC_DATE()>=l.valid_from AND UTC_DATE()<l.expires_at)) "
                 "AND deleted_at IS NULL AND active_index IS NOT NULL AND (sku IS NULL OR sku=%s) "
                 f"AND doc_type IN ({placeholders})", (tenant, marketplace, locale, sku, *types),
             )
@@ -283,4 +298,23 @@ class Metadata:
 
     def clear_gc(self, index_id):
         with self.transaction() as cur:
+            cur.execute("DELETE FROM rag_chunks WHERE index_id=%s",(index_id,))
             cur.execute("DELETE FROM rag_index_gc WHERE index_id=%s", (index_id,))
+
+    def licensed_cleanup(self):
+        with self.transaction() as c:
+            c.execute("SELECT l.doc_id,d.tenant,d.latest_version,d.deleted_at FROM rag_document_license l "
+                      "JOIN rag_documents d ON d.id=l.doc_id WHERE l.purged_at IS NULL "
+                      "AND (l.expires_at<=UTC_DATE() OR d.deleted_at IS NOT NULL) ORDER BY l.expires_at LIMIT 20")
+            return c.fetchall()
+
+    def finish_purge(self, doc_id):
+        with self.transaction() as c:
+            c.execute("SELECT id FROM rag_documents WHERE id=%s AND deleted_at IS NOT NULL FOR UPDATE",(doc_id,))
+            if not c.fetchone():
+                return
+            c.execute("UPDATE rag_versions SET note='',name='[purged]' WHERE doc_id=%s",(doc_id,))
+            c.execute("UPDATE rag_document_license SET purged_at=UTC_TIMESTAMP(6) WHERE doc_id=%s "
+                      "AND NOT EXISTS (SELECT 1 FROM rag_chunks WHERE doc_id=%s) AND NOT EXISTS "
+                      "(SELECT 1 FROM rag_versions v JOIN rag_index_gc g ON g.index_id=v.index_id "
+                      "WHERE v.doc_id=%s)",(doc_id,doc_id,doc_id))

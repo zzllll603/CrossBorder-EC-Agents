@@ -277,18 +277,23 @@ def create_main_agent(
         MCP_MARKET_TOOLS, answer_product_knowledge, make_listing_tool, plan_operations, retrieve_knowledge,
         review_listing, search_product, get_publication_status,
     )
+    from .tools.operations import OPERATIONS_TOOLS, run_store_inspection, get_store_inspection
     from .tools.market import make_market_tools
     from .tools.operations_tasks import OPERATIONS_TASK_TOOLS
     from .tools.download_sandbox_file import download_sandbox_file, list_sandbox_files
     from .tools.document_generator import generate_document, generate_table_report
 
-    remote_tools = {t.name: t for t in load_mcp_tools_sync() if t.name in MCP_MARKET_TOOLS}
+    loaded_mcp_tools = load_mcp_tools_sync()
+    from .subagents.xiyou import SUPERVISOR_TOOL, prepare_xiyou_subagents
+    xiyou_tools = [t for t in loaded_mcp_tools if t.name.startswith("xydc_")]
+    remote_tools = {t.name: t for t in loaded_mcp_tools if t.name in MCP_MARKET_TOOLS}
     market_tools = make_market_tools(remote_tools)
     supervisor_tools = [generate_chart, web_search, web_fetch, install_skill, list_user_skills,
                     download_sandbox_file, list_sandbox_files,
                     generate_document, generate_table_report, plan_operations, review_listing,
                     search_product, retrieve_knowledge, answer_product_knowledge, get_publication_status,
-                    *OPERATIONS_TASK_TOOLS]
+                    run_store_inspection, get_store_inspection, *OPERATIONS_TASK_TOOLS]
+    supervisor_tools.extend(t for t in xiyou_tools if t.name == SUPERVISOR_TOOL)
 
     # 三层记忆：COLD 层按需检索 + 显式写入（WARM 层已在系统提示词里常驻注入）
     if DEFAULT_MEMORY_CONFIG.memory_tools_enabled:
@@ -312,9 +317,10 @@ def create_main_agent(
     # ===== 4. 加载子Agent配置 =====
     from .subagents.loader import load_subagent_configs, resolve_subagent_tools, get_delegation_context_prompt
     subagent_configs = load_subagent_configs(Path(__file__).parent / "subagents" / "ecommerce")
+    subagent_configs = prepare_xiyou_subagents(subagent_configs, xiyou_tools)
     listing_llm = get_llm(thinking=False, timeout=25, max_retries=1)
     subagents = resolve_subagent_tools(
-        subagent_configs, [*market_tools, search_product, retrieve_knowledge, make_listing_tool(listing_llm)],
+        subagent_configs, [*market_tools, *xiyou_tools, *OPERATIONS_TOOLS, search_product, retrieve_knowledge, make_listing_tool(listing_llm)],
     )
     attach_to_subagents(subagents, skill_catalog, skill_read_tools)
     # 生成委派上下文协议（注入主 Agent 提示词）

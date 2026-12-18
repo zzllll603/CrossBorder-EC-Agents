@@ -56,3 +56,25 @@ CREATE TABLE IF NOT EXISTS rag_index_gc (
     locale VARCHAR(10) NOT NULL,
     available_at DATETIME(6) NOT NULL
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS rag_document_license (
+    doc_id CHAR(64) NOT NULL PRIMARY KEY,
+    tenant_id CHAR(64) NOT NULL,
+    store_code VARCHAR(64) NOT NULL,
+    source_ref VARCHAR(400) NOT NULL,
+    permission_scope VARCHAR(64) NOT NULL,
+    valid_from DATE NOT NULL,
+    expires_at DATE NOT NULL,
+    granted_by VARCHAR(128) NOT NULL,
+    purged_at DATETIME(6),
+    FOREIGN KEY(doc_id) REFERENCES rag_documents(id),
+    INDEX (expires_at,purged_at),
+    CHECK (valid_from < expires_at)
+) ENGINE=InnoDB;
+
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW knowledge_document AS
+SELECT d.id AS doc_id,d.tenant AS namespace,l.tenant_id,l.store_code,v.version,
+       l.source_ref AS source_uri,v.digest AS checksum,l.permission_scope,l.valid_from,l.expires_at,
+       v.status AS index_state,d.deleted_at,l.purged_at
+FROM rag_documents d JOIN rag_versions v ON v.doc_id=d.id
+LEFT JOIN rag_document_license l ON l.doc_id=d.id;

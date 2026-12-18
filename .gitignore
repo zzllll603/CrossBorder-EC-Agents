@@ -32,7 +32,12 @@ next-env.d.ts
 
 # ============ 生成文件 / 下载目录 ============
 src/download/
-docs/
+/docs/*
+!/docs/OPERATIONS.md
+!/docs/PUBLISHING.md
+!/docs/自动化运营设计文件/
+/docs/自动化运营设计文件/*
+!/docs/自动化运营设计文件/amazon_automation_data_model.xlsx
 
 # ============ 日志 ============
 *.log

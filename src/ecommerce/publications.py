@@ -1,6 +1,7 @@
 """Durable, opt-in first publication. Waiting for approval works across both chat and tasks."""
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -78,6 +79,13 @@ class Publications:
         shop = next((s for s in shops if s.id == job["shop_id"]), None)
         if not shop or shop.live != job["live"]:
             raise PublishError("店铺授权已变化，请重新选择店铺并确认真实上架选项")
+        if shop.live:
+            if os.getenv("PUBLISH_LIVE_ENABLED") != "1" or os.getenv("OPS_STOP_WRITES","0") != "0":
+                raise PublishError("真实店铺写入已关闭")
+            if job.get("automatic") or not job.get("draft_id"):
+                raise PublishError("真实上架必须绑定明确的已批准文案")
+            if job["created_at"].replace(tzinfo=timezone.utc) + timedelta(hours=24) <= now():
+                raise PublishError("上架授权超过 24 小时，请重新确认")
         p, version = await self.product(user, market, sku)
         if identity(version, shop.fingerprint(sku)) != job["version"]:
             raise PublishError("商品、报价或店铺配置已变化，请刷新后重新确认")
@@ -107,7 +115,9 @@ class Publications:
         job = {"_id": uuid4().hex, "user_id": user, "marketplace": marketplace, "sku": sku,
                "shop_id": shop_id, "live": live, "version": version, "draft_id": draft_id,
                "automatic": draft_id is None, "created_at": stamp, "updated_at": stamp, "next_at": stamp}
-        shop, p, _ = await self.inputs(job)
+        shop, p, content = await self.inputs(job)
+        if shop.live:
+            job["approved_hash"] = identity(version, draft_id, content)
         offer = offer_of(p)
         job.update(reserved=shop.target(sku), shop_name=shop.name, platform=shop.platform,
                    price=offer["price"], stock=offer["stock"], currency=MARKETS[marketplace]["currency"],
@@ -189,6 +199,8 @@ class Publications:
                 await self.update(job, "attention", "提交时服务中断，请人工核对店铺")
             return
         if job["state"] == "waiting":
+            if job["live"]:
+                raise PublishError("真实店铺不再自动匹配后续文案，请重新确认")
             if job["created_at"].replace(tzinfo=timezone.utc) + timedelta(days=7) < now():
                 raise PublishError("等待审核已超过 7 天，请重新设置")
             draft = await self.db.ec_listings.find_one({
@@ -232,6 +244,8 @@ class Publications:
             # Authorization and remote SKU checks can take seconds. Recheck the approved
             # inputs after those calls, while the job is still safe to cancel.
             shop, p, content = await self.inputs(job)
+            if job.get("approved_hash") != identity(job["version"], job["draft_id"], content):
+                raise PublishError("授权内容已变化，请重新确认")
             payload = build(shop, p, content)
             if await self.update(job, "submitting", "正在提交平台", delay=120):
                 external, submission = await adapter.submit(payload)

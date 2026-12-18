@@ -45,7 +45,7 @@ def _bypass_proxy_for_local_mcp() -> None:
         os.environ[name] = ",".join(sorted(current | required))
 
 
-async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
+async def _load_operations_tools(force_refresh: bool = False) -> List[BaseTool]:
     """
     异步加载 MCP 工具列表（带重试和缓存）.
 
@@ -108,6 +108,52 @@ async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
     return []
 
 
+_xydc_tools: List[BaseTool] | None = None
+_xydc_cache_time = 0.0
+
+
+async def _load_xydc_tools(force_refresh: bool = False) -> List[BaseTool]:
+    """Load the optional Xiyou connection independently of the local server."""
+    global _xydc_tools, _xydc_cache_time
+    token = os.getenv("XYDC_MCP_TOKEN", "").strip()
+    if not token:
+        return []
+    if not force_refresh and _xydc_tools is not None and time.time() - _xydc_cache_time < CACHE_TTL:
+        return _xydc_tools
+    try:
+        client = MultiServerMCPClient({"xydc": {
+            "url": os.getenv("XYDC_MCP_URL", "https://mcp.xydc.com/mcp"),
+            "transport": "streamable_http",
+            "headers": {"Authorization": f"Bearer {token}"},
+        }})
+        tools = await asyncio.wait_for(client.get_tools(), timeout=20)
+        for tool in tools:
+            tool.name = "xydc_" + tool.name
+        from langchain_core.tools import StructuredTool
+
+        async def read_resource(uri: str) -> str:
+            """Read a Xiyou resource, such as xiyou://guides/category-insight-workflow-v2."""
+            resources = await client.get_resources(server_name="xydc", uris=[uri])
+            return "\n".join(item.as_string() for item in resources)
+
+        tools.append(StructuredTool.from_function(
+            coroutine=read_resource, name="xydc_read_resource",
+        ))
+        _xydc_tools, _xydc_cache_time = tools, time.time()
+        mcp_logger.info("Loaded %s Xiyou MCP tools", len(tools))
+        return tools
+    except Exception as exc:
+        mcp_logger.warning("Xiyou MCP unavailable (%s)", type(exc).__name__)
+        return []
+
+
+async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
+    operations, xiyou = await asyncio.gather(
+        _load_operations_tools(force_refresh), _load_xydc_tools(force_refresh)
+    )
+    return [*operations, *xiyou]
+
+
 def load_mcp_tools_sync(force_refresh: bool = False) -> List[BaseTool]:
     """
     同步包装：加载 MCP 工具列表
@@ -118,10 +164,6 @@ def load_mcp_tools_sync(force_refresh: bool = False) -> List[BaseTool]:
     """
     # 先检查缓存
     global _cached_tools, _cache_time
-    if not force_refresh and _cached_tools is not None:
-        if time.time() - _cache_time < CACHE_TTL:
-            return _cached_tools
-
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -140,7 +182,9 @@ def load_mcp_tools_sync(force_refresh: bool = False) -> List[BaseTool]:
 
 def invalidate_cache():
     """清除工具缓存（MCP Server 重启后调用）"""
-    global _cached_tools, _cache_time
+    global _cached_tools, _cache_time, _xydc_tools, _xydc_cache_time
+    _xydc_tools = None
+    _xydc_cache_time = 0
     _cached_tools = None
     _cache_time = 0
     mcp_logger.info("MCP tools cache invalidated")

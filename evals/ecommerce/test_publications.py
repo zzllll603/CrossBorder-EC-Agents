@@ -35,7 +35,7 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.tmp.cleanup)
         self.file = Path(self.tmp.name) / "shops.json"
         self.file.write_text("[]")
-        self.enterContext(patch.dict(os.environ, PUBLISH_SHOPS_FILE=str(self.file)))
+        self.enterContext(patch.dict(os.environ, PUBLISH_SHOPS_FILE=str(self.file), PUBLISH_LIVE_ENABLED="1", OPS_STOP_WRITES="0"))
         self.worker = Publications(self.db, httpx.MockTransport(self.remote))
         self.repo = EcommerceRepository(self.db)
         self.calls = []
@@ -122,7 +122,7 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         settings = {"id": "live", "user_id": "alice", "name": "Test", "marketplace": "DE",
                     "platform": platform, "seller_id": "seller", "client_id": "client", "client_secret": "secret",
                     "refresh_token": "refresh", "shop_cipher": "cipher", "access_token": "token",
-                    "products": {"TEST001": {"category_id": "12", "warehouse_id": "34", "image_uris": ["img"]}}}
+                    "products": {"TEST001": {"max_stock": 10000, "max_price": 10000, "category_id": "12", "warehouse_id": "34", "image_uris": ["img"]}}}
         self.file.write_text(json.dumps([settings]))
         with self.assertRaises(PublishError):
             await self.submit("live", await self.approve())
@@ -142,6 +142,14 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={"summaries": [{"marketplaceId": "A1PA6795UKMFR9", "status": ["BUYABLE"]}]})
         data = {"product_id": "987"} if request.method == "POST" else {"status": "ACTIVATE"}
         return httpx.Response(200, json={"code": 0, "data": data})
+
+    async def test_emergency_stop_and_binding(self):
+        await self.configure("amazon")
+        with self.assertRaisesRegex(PublishError, "必须绑定"):
+            await self.submit("live")
+        with patch.dict(os.environ, OPS_STOP_WRITES="1"):
+            self.assertEqual((await self.due())["state"], "failed")
+        self.assertFalse(self.calls)
 
     async def test_amazon_acceptance_and_buyable(self):
         await self.configure("amazon")

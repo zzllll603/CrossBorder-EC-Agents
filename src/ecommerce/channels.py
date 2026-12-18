@@ -25,6 +25,8 @@ class PublishError(Exception):
 class Mapping(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    max_stock: int | None = Field(None, gt=0)
+    max_price: float | None = Field(None, gt=0, allow_inf_nan=False)
     attributes: dict[str, list] = Field(default_factory=dict)
     category_id: str = ""
     category_version: Literal["v1", "v2"] = "v2"
@@ -103,6 +105,10 @@ def validate_product(shop, p):
     if offer["condition"] != "new" or offer["fulfillment_channel"] != "FBM" or p.get("parent_asin") or p.get("variation_theme"):
         raise PublishError("真实上架暂支持卖家自发货的单规格新品")
     mapping = shop.products[p["sku"]]
+    if mapping.max_stock is None or mapping.max_price is None:
+        raise PublishError("真实上架须配置 SKU 的价格和库存上限")
+    if offer["stock"] > mapping.max_stock or offer["price"] > mapping.max_price:
+        raise PublishError("商品库存或价格超出授权上限")
     if shop.platform == "amazon":
         if not any(i["variant"] == "MAIN" for i in p["images"]) or any(
                 not i["url"].startswith("https://") for i in p["images"]):

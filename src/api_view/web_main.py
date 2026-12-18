@@ -21,6 +21,11 @@ from .api.ecommerce import router as ecommerce_router, rag_router
 from .api.market import router as market_router
 from .api.amazon_simulator import router as amazon_simulator_router
 from .api.publications import router as publications_router
+from .api.operations import router as operations_router
+from .api.store_knowledge import router as store_knowledge_router
+from ..ecommerce.operations.sync import worker as sync_reports
+from ..ecommerce.operations.workflow import worker as operations_worker
+from ..ecommerce.operations.approval_graph import close as close_approval_graph
 from .api.tasks import router as tasks_router
 from .auth import CurrentUser, router as auth_router
 from .web_config import close_mongo_client
@@ -32,6 +37,7 @@ from ..ecommerce.publications import run_publications
 from ..ecommerce.tasks import run_task_queue
 from ..ecommerce.rag.config import RagError
 from ..ecommerce.rag.service import run_ingestion
+from ..mcp_server.operations_http import app as operations_mcp
 
 
 async def _sandbox_maintenance(stop_event: asyncio.Event) -> None:
@@ -58,6 +64,8 @@ async def lifespan(app: FastAPI):
     web_logger.info("Starting Ecommerce Agent Web Server...")
     stop_event = asyncio.Event()
     maintenance_task = None
+    report_worker = None
+    inspection_worker = None
     task_worker = None
     publish_worker = None
     rag_worker = None
@@ -68,16 +76,19 @@ async def lifespan(app: FastAPI):
         maintenance_task = asyncio.create_task(
             _sandbox_maintenance(stop_event), name="sandbox-maintenance"
         )
+        report_worker = asyncio.create_task(sync_reports(stop_event), name="read-only-reports")
+        inspection_worker = asyncio.create_task(operations_worker(stop_event), name="operations-inspections")
         publish_worker = asyncio.create_task(run_publications(stop_event), name="publication-queue")
         task_worker = asyncio.create_task(run_task_queue(stop_event), name="operations-task-queue")
         if os.getenv("RAG_EMBEDDED_WORKER", "").lower() in {"true", "1"}:
             rag_worker = asyncio.create_task(run_ingestion(stop_event), name="rag-ingestion-worker")
-        yield
+        async with operations_mcp.lifespan(operations_mcp):
+            yield
     finally:
         web_logger.info("Shutting down Ecommerce Agent Web Server...")
         stop_event.set()
         try:
-            for background in (rag_worker, task_worker, publish_worker):
+            for background in (report_worker, inspection_worker, rag_worker, task_worker, publish_worker):
                 if background is not None:
                     background.cancel()
                     with suppress(asyncio.CancelledError):
@@ -86,6 +97,7 @@ async def lifespan(app: FastAPI):
                 await maintenance_task
         finally:
             await asyncio.to_thread(sandbox_manager.shutdown)
+            await asyncio.to_thread(close_approval_graph)
             await close_mongo_client()
             from ..agent.observability import shutdown
             await shutdown()
@@ -116,6 +128,9 @@ app.include_router(auth_router)
 app.include_router(market_router)
 app.include_router(amazon_simulator_router)
 app.include_router(tasks_router)
+app.include_router(operations_router)
+app.include_router(store_knowledge_router)
+app.mount("/api/v1/mcp",operations_mcp)
 app.include_router(publications_router)
 
 

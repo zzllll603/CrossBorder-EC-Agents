@@ -215,17 +215,20 @@ def resolve_subagent_tools(configs: list[dict], all_tools: list[BaseTool]) -> li
             if not pattern_name:
                 continue
 
-            # 匹配优先级：精确 > 分组前缀（order -> order_create）> 子串（旧行为兜底）
+            # 西柚使用精确白名单，不能被本地模式或其他西柚工具的前缀误匹配。
+            # 本地匹配优先级：精确 > 分组前缀（order -> order_create）> 子串（旧行为兜底）
             # 直接用子串会让 "order" 命中 "reorder_item" 这类意外包含该片段的工具，
             # 导致子Agent 拿到不该有的写权限，因此收敛为按 _ 边界的前缀匹配。
             hits = [t for t in all_tools if getattr(t, "name", "") == pattern_name]
-            if not hits:
+            if not hits and not pattern_name.startswith("xydc_"):
                 hits = [
                     t for t in all_tools
                     if str(getattr(t, "name", "")).startswith(pattern_name + "_")
+                    and not str(getattr(t, "name", "")).startswith("xydc_")
                 ]
-            if not hits:
-                hits = [t for t in all_tools if pattern_name in str(getattr(t, "name", ""))]
+            if not hits and not pattern_name.startswith("xydc_"):
+                hits = [t for t in all_tools if pattern_name in str(getattr(t, "name", ""))
+                        and not str(getattr(t, "name", "")).startswith("xydc_")]
 
             if not hits:
                 agent_logger.warning(

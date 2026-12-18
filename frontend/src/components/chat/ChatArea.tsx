@@ -6,6 +6,7 @@ import { ChatMessage, InterruptData, ListingDecision } from "@/lib/types";
 import ListingReview from "@/components/interrupt/ListingReview";
 import OperationsLibrary from "@/components/ecommerce/OperationsLibrary";
 import MarketOperations from "@/components/ecommerce/MarketOperations";
+import OperationsCenter from "@/components/ecommerce/OperationsCenter";
 import OperationsTasks from "@/components/ecommerce/OperationsTasks";
 import MessageList from "./MessageList";
 import WelcomeScreen from "./WelcomeScreen";
@@ -53,7 +54,7 @@ export default function ChatArea({
   signOut,
 }: Props) {
   const [showToolCalls, setShowToolCalls] = useState(true);
-  const [view, setView] = useState<"chat" | "knowledge" | "listings" | "market" | "tasks" | "maintenance">("chat");
+  const [view, setView] = useState<"chat" | "knowledge" | "listings" | "market" | "tasks" | "maintenance" | "operations">("chat");
   const hasMessages = messages.length > 0;
 
   return (
@@ -61,7 +62,7 @@ export default function ChatArea({
       {/* 顶部工具栏 */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-200 bg-white px-6 py-2">
         <nav aria-label="运营工作区" className="flex flex-wrap gap-1">
-          {([["chat", "运营对话"], ["tasks", "运营任务"], ["knowledge", "产品知识库"],
+          {([["chat", "运营对话"], ["tasks", "运营任务"], ["operations", "经营工作台"], ["knowledge", "产品知识库"],
             ["market", "数据与规则"], ["listings", "已批准 Listing"], ["maintenance", "商品数据维护"]] as const).map(([key, label]) =>
             <button key={key} onClick={() => setView(key)} aria-current={view === key ? "page" : undefined}
               className={`rounded-md px-3 py-2 text-sm ${view === key ? "bg-blue-50 font-medium text-blue-800" : "text-gray-600 hover:bg-gray-50"}`}>
@@ -77,7 +78,7 @@ export default function ChatArea({
         </div>
       </div>
 
-      {view === "market" ? <MarketOperations /> : view === "tasks" ? <OperationsTasks /> :
+      {view === "operations" ? <OperationsCenter /> : view === "market" ? <MarketOperations /> : view === "tasks" ? <OperationsTasks /> :
         view === "maintenance" ? <SimulatorWorkspace /> :
         view !== "chat" ? <OperationsLibrary key={view} mode={view} onManageProducts={() => setView("maintenance")} /> : <>
 

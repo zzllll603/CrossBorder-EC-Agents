@@ -5,11 +5,14 @@ from datetime import datetime, timezone
 
 
 PHASES = {"planning": "规划中", "executing": "执行中", "reviewing": "审查中", "result": "已完成"}
-AGENTS = {"competitor": "竞品分析", "keyword": "关键词调研",
+AGENTS = {"business": "经营分析", "advertising": "广告优化", "inventory": "库存分析", "profit": "利润分析",
+          "competitor": "竞品分析", "keyword": "关键词调研",
           "review-analyst": "评论分析", "listing": "Listing 文案"}
 STEPS = {"competitors": "竞品分析", "keywords": "关键词调研",
          "reviews": "评论分析", "listing": "生成并校验 Listing"}
-STEP_TOOLS = {"search_competitors": "查询竞品", "search_keywords": "查询关键词",
+STEP_TOOLS = {"run_store_inspection": "发起经营巡检", "get_store_inspection": "查看巡检结果",
+              "query_business": "查询经营分析指标", "query_advertising": "查询广告优化指标", "query_inventory": "查询库存分析指标", "query_profit": "查询利润分析指标",
+              "search_competitors": "查询竞品", "search_keywords": "查询关键词",
               "search_reviews": "查询评论", "search_product": "查询产品事实",
               "get_publication_status": "查询商品上架状态",
               "retrieve_knowledge": "检索知识库", "draft_listing": "生成并校验 Listing"}

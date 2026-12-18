@@ -69,13 +69,12 @@ class KnowledgeService:
             chunks = await asyncio.to_thread(parse_chunks, task["name"], body, task["note"], task["doc_type"])
         except (ValueError, OSError, ImportError) as exc:
             raise RagError(f"DOCUMENT_PARSE_{type(exc).__name__.upper()}") from exc
-        await asyncio.to_thread(stage, task, "EMBEDDING")
         vectors = []
         for offset in range(0, len(chunks), 8):
+            await asyncio.to_thread(stage, task, "EMBEDDING")
             batch = [f"{chunk.metadata['section']}\n{chunk.page_content}".strip()
                      for chunk in chunks[offset:offset + 8]]
             vectors.extend(await self.model.embeddings(batch))
-            await asyncio.to_thread(stage, task, "EMBEDDING")
         dimension = len(vectors[0])
         if any(len(vector) != dimension for vector in vectors):
             raise RagError("DASHSCOPE_INCONSISTENT_DIMENSION")
@@ -109,6 +108,14 @@ class KnowledgeService:
                 await asyncio.sleep(0.5 * 2 ** attempt)
                 await asyncio.to_thread(self.metadata.stage, task, "INDEXING")
 
+    async def purge_licensed(self,row):
+        if row["deleted_at"] is None:
+            await asyncio.to_thread(self.metadata.archive,row["tenant"],row["doc_id"],row["latest_version"])
+        versions = await asyncio.to_thread(self.metadata.versions,row["tenant"],row["doc_id"])
+        for version in versions:
+            await asyncio.to_thread(self.originals.remove,version["object_key"])
+        await asyncio.to_thread(self.metadata.finish_purge,row["doc_id"])
+
     async def search(self, tenant, marketplace, sku, query, limit=5, *, kinds=None, locale=None,
                      mode="hybrid", rerank=True, evaluation=False):
         locale = locale or MARKET_LOCALE[marketplace]
@@ -119,8 +126,14 @@ class KnowledgeService:
             return {**result, "status": "no_indexed_evidence"}
         vector = [] if mode == "bm25" else (await self.model.embeddings([query], "query"))[0]
         hits = await asyncio.to_thread(self.index.search, locale, tenant, marketplace, active, query, vector, mode)
+        if tenant.startswith("store:"):
+            visible=set(await asyncio.to_thread(self.metadata.active_indexes,tenant,marketplace,locale,sku,types))
+            hits=[r for r in hits if r["index_id"] in visible]
         limit = max(1, min(20 if evaluation else 5, limit))
         chosen = await self.model.rerank(query, hits, limit) if hits and rerank else hits[:limit]
+        if chosen and tenant.startswith("store:"):
+            visible=set(await asyncio.to_thread(self.metadata.active_indexes,tenant,marketplace,locale,sku,types))
+            chosen=[r for r in chosen if r["index_id"] in visible]
         for row in chosen:
             row["citation"] = f"{row['doc_id']}@v{row['version']}#{row['chunk_index']}"
             row["document"] = row["source"]
@@ -157,6 +170,8 @@ async def run_ingestion(stop: asyncio.Event):
             for row in await asyncio.to_thread(service.metadata.pending_gc):
                 await asyncio.to_thread(service.index.delete, row["locale"], row["index_id"])
                 await asyncio.to_thread(service.metadata.clear_gc, row["index_id"])
+            for row in await asyncio.to_thread(service.metadata.licensed_cleanup):
+                await service.purge_licensed(row)
             if task:
                 continue
         except Exception as exc:

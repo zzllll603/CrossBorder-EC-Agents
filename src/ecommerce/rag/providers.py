@@ -41,6 +41,17 @@ class OriginalFiles:
             response.close()
             response.release_conn()
 
+    def remove(self, key):
+        from minio.error import S3Error
+        self.client.remove_object(self.settings.minio_bucket,key)
+        try:
+            self.client.stat_object(self.settings.minio_bucket,key)
+        except S3Error as exc:
+            if exc.code in ("NoSuchKey","NoSuchObject","NotFound"):
+                return
+            raise
+        raise RagError("OBJECT_DELETE_UNCONFIRMED")
+
 
 class DashScope:
     def __init__(self, settings: Settings):
@@ -205,6 +216,10 @@ class MilvusIndex:
         safe_id = UUID(index_id).hex
         if self.client.has_collection(name, timeout=10):
             self.client.delete(name, filter=f'index_id == "{safe_id}"', timeout=20)
+            remaining=self.client.query(name,filter=f'index_id == "{safe_id}"',output_fields=["index_id"],
+                                        limit=1,consistency_level="Strong",timeout=20)
+            if remaining:
+                raise RagError("VECTOR_DELETE_UNCONFIRMED")
 
     def search(self, locale, tenant, marketplace, active_indexes, query, vector, mode="hybrid"):
         from pymilvus import AnnSearchRequest, RRFRanker

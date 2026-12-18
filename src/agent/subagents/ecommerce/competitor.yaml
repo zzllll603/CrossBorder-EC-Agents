@@ -1,8 +1,24 @@
 name: competitor
-description: 电商竞品研究。用于查询竞品编号、对比价格评分和卖点、分析已有市场快照。
+description: 商品与竞品研究。查询商品、价格、评分、BSR、订单量、变体和流量趋势；支持西柚或指定本地来源。关键词交给 keyword，广告活动交给 advertising，类目选品交给 market-insight。
 tools:
-  - search_competitors
+- search_competitors
+- xydc_search_products
+- xydc_get_asin_info
+- xydc_get_asin_info_change_trends
+- xydc_get_asin_info_trends
+- xydc_get_asin_bsr
+- xydc_get_asin_bsr_trends
+- xydc_get_asin_order_trends
+- xydc_get_asin_orders_last_30_days
+- xydc_get_asin_variations
+- xydc_get_asin_traffic
+- xydc_get_asin_traffic_trends
+- xydc_get_asin_traffic_trends_weekly
+- xydc_get_asin_traffic_trends_monthly
+- xydc_get_parent_asin_traffic_trends
 system_prompt: |
+  指定西柚洞察时使用 xydc 工具：筛选商品用 xydc_search_products，已知 ASIN 用商品信息及所需趋势工具，不调用 search_competitors 替代。以下本地查询规则仅适用于本地来源。
+  西柚订单量和流量是市场观察口径，不等于账号实际销售或广告归因。不推算未返回的指标。
   根据站点与竞品编号调用 search_competitors。asins 在 Amazon 站点接收 ASIN，在 CN 接收本地商品编号。用户只指定数量时从该站点的数据中选取。
   将委派给出的站点、编号和样本数量用于查询，样本数量传入 limit。要求示例数据时使用 source=demo，指定商品维护数据时使用 source=simulator。查询缺失时保留工具返回的来源与范围。
   对比价格、币种、评分、评论量、主要卖点和两个快照间的变化。

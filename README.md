@@ -4,6 +4,8 @@
 
 ## 运行跨境电商平台
 
+西柚洞察 MCP：在本地 `.env` 配置 `XYDC_MCP_URL=https://mcp.xydc.com/mcp` 和 `XYDC_MCP_TOKEN`，重启 API 后新建会话。可提问「使用西柚洞察查询美国站 ASIN … 的竞品和关键词」。平台按业务将工具分给 `competitor`、`keyword`、`advertising`、`review-analyst` 和类目选品角色 `market-insight`；未配置 Token 时保留原有本地工具。Token 不应提交到 Git。[完整工具分配与委派规则](src/agent/subagents/XIYOU_TOOLS.md)。该连接用于对话研究，运营任务中的市场数据来源选项仍使用原有接口。
+
 1. 安装后端依赖并配置 MongoDB、DeepSeek 以及 [RAG 服务](docs/RAG.md)。完成 MySQL 数据库、MinIO 桶和 Milvus 初始化，并配置 DashScope。
 2. 在仓库根目录分别启动 MCP、API 和 RAG 入库 Worker。
 
@@ -22,7 +24,9 @@
 
 「商品数据维护」的站点范围与产品知识库一致，可维护商品规格、价格历史、评论和关键词。同一站点的产品 SKU 可直接用于资料上传和 Listing。可为各站点载入模拟样本。[商品数据维护](docs/AMAZON_SIMULATOR.md)
 
-「商品数据维护」和 Listing 审核卡片可设置下次批准后自动上架。「已批准 Listing」支持指定文案立即上架。默认仅启用本地模拟店铺。真实 Amazon 和 TikTok Shop 需分别授权、配置 SKU 映射并在界面确认。[上架流程与店铺配置](docs/PUBLISHING.md)
+新增「经营工作台」。进入「数据导入」预检并确认内置 V2 样本，即可查看经营概览、跨店映射、巡检和模拟审批。使用现有 MySQL 和 Web API。[操作步骤、权限及验收口径](docs/OPERATIONS.md)
+
+模拟店铺可从「商品数据维护」和 Listing 审核卡片设置下次批准后自动上架。「已批准 Listing」支持指定文案立即上架。默认仅启用本地模拟店铺。真实 Amazon 和 TikTok Shop 需开启服务端写入开关、分别授权、配置 SKU 映射及额度，选择已批准的指定文案并在界面确认。[上架流程与店铺配置](docs/PUBLISHING.md)
 
 在「产品知识库」上传、替换和归档资料，可查看入库状态、历史版本并下载原件。原件在 MinIO，结构化产品和版本元数据在 MySQL。Milvus 对当前可见版本执行 BM25 与稠密向量混合检索，使用 RRF 融合后交给 DashScope GTE 精排。证据保留页码、工作表和片段引用。配置本地 Tesseract 可识别图片及扫描 PDF。[RAG 部署和评测](docs/RAG.md)
 

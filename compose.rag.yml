@@ -17,7 +17,7 @@ services:
       MINIO_ROOT_USER: ${RAG_MINIO_ACCESS_KEY:?Set RAG_MINIO_ACCESS_KEY}
       MINIO_ROOT_PASSWORD: ${RAG_MINIO_SECRET_KEY:?Set RAG_MINIO_SECRET_KEY}
     ports:
-      - "127.0.0.1:9900:9000"
+      - "127.0.0.1:${RAG_MINIO_PORT:-9900}:9000"
     volumes:
       - documents:/data
   etcd:

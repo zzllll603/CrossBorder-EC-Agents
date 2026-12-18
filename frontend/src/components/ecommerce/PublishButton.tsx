@@ -113,7 +113,7 @@ function Panel({ marketplace, sku, draftId, onClose }: Props & { onClose: () => 
     setError("");
     try {
       if (id) await request(`/${id}/${operation}`, { method: "POST" });
-      else if (sku && shop && (!shop.live || confirmed)) {
+      else if (sku && shop && (!shop.live || (confirmed && draft))) {
         await request("", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ marketplace, sku, shop_id: shop.id, version: shop.version,
@@ -146,19 +146,19 @@ function Panel({ marketplace, sku, draftId, onClose }: Props & { onClose: () => 
         {draftId ? <p>使用当前已批准的 Listing · {draftId.slice(0, 12)}</p> :
           <label className="grid gap-1.5">上架时机与文案
             <select className={controlStyle} value={draft} onChange={e => { setDraft(e.target.value); setConfirmed(false); }}>
-              <option value="">下次审核通过后自动上架（一次，7 天内有效）</option>
+              <option value="">{shop.live ? "请选择已批准的文案" : "下次审核通过后自动上架（一次，7 天内有效）"}</option>
               {options.drafts.map(d => <option key={d.id} value={d.id}>立即上架 · {date(d.reviewed_at)} · {d.title}</option>)}
             </select>
           </label>}
-        {!draft && <p className="text-xs leading-5 text-slate-600">仅等待本站点、此 SKU 的下一份批准文案。上架需要完整的标题、五点和商品描述。商品或报价变更后需重新确认。</p>}
+        {!draft && !shop.live && <p className="text-xs leading-5 text-slate-600">仅等待本站点、此 SKU 的下一份批准文案。上架需要完整的标题、五点和商品描述。商品或报价变更后需重新确认。</p>}
         {shop.live ? <label className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-amber-900">
           <input type="checkbox" checked={confirmed} className="mt-1" onChange={e => setConfirmed(e.target.checked)} />
-          我确认以上价格、库存和店铺无误，授权{draft ? "立即" : "下次审核通过后自动"}提交至真实平台。提交后需到卖家后台管理。
+          我确认以上价格、库存和店铺无误，授权立即提交至真实平台。提交后需到卖家后台管理。
         </label> : <p className="rounded-lg bg-blue-50 p-3 text-blue-800">仅写入本地模拟店铺，不会发送给外部平台。
           {!options.shops.some(s => s.live) && "当前 SKU 尚未绑定真实店铺。"}</p>}
         {blocked ? <p>此店铺已有上架记录，请查看下方进度。</p> :
-          <button type="button" className={primaryStyle} disabled={!jobs || !!historyError || (shop.live && !confirmed)}
-            onClick={() => void act()}>{draft ? "提交上架" : "启用自动上架"}</button>}
+          <button type="button" className={primaryStyle} disabled={!jobs || !!historyError || (shop.live && (!confirmed || !draft))}
+            onClick={() => void act()}>{(draft || shop.live) ? "提交上架" : "启用自动上架"}</button>}
       </fieldset>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex items-center justify-between border-t border-slate-200 pt-4">
